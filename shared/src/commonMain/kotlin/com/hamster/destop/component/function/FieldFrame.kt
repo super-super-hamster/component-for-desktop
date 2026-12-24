@@ -1,0 +1,152 @@
+package com.hamster.destop.component.function
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import com.hamster.destop.component.parameter.FieldColors
+
+internal data class FieldConfig(
+    val shape: Shape,
+    val size: DpSize,
+    val title: String?,
+    val enabled: Boolean,
+    val readOnly: Boolean,
+    val isError: Boolean,
+    val errorText: String?,
+    val supportingText: String?,
+    val colors: FieldColors
+) {
+    val editable get() = enabled && !readOnly
+}
+
+internal val KeyEvent.isEnter: Boolean
+    get() = key == Key.Enter || key == Key.NumPadEnter
+
+@Composable
+internal fun FieldFrame(
+    field: FieldConfig,
+    modifier: Modifier,
+    interactionActive: Boolean = false,
+    restoringFocus: Boolean = false,
+    localError: String? = null,
+    counter: String? = null,
+    onFocusChange: (Boolean) -> Unit = {},
+    content: @Composable BoxScope.() -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val colors = field.colors
+    val message = localError ?: field.errorText?.takeIf { it.isNotBlank() }
+    val invalid = field.isError || message != null
+    // 关闭面板或退出数字编辑后，保留键盘焦点，下一次交互再高亮。
+    var showFocus by remember(interactionActive) { mutableStateOf(false) }
+    val active = interactionActive || (focused && showFocus)
+    val border = when {
+        invalid -> colors.errorBorderColor
+        active -> colors.focusedBorderColor
+        else -> colors.borderColor
+    }
+    Column(
+        modifier.width(field.size.width).controlOpacity(field.enabled, field.readOnly),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        field.title?.takeIf { it.isNotBlank() }?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = colors.textColor)
+        }
+        // 只用交互区域作为弹层锚点，标题和错误文案不影响定位。
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = field.size.height)
+                .onFocusChanged {
+                    if (focused != it.hasFocus) {
+                        focused = it.hasFocus
+                        showFocus = focused && !restoringFocus
+                        onFocusChange(focused)
+                    }
+                }
+                .onPreviewKeyEvent {
+                    if (it.type == KeyEventType.KeyDown) showFocus = true
+                    false
+                }
+                .pointerInput(interactionActive) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) {
+                                showFocus = true
+                            }
+                        }
+                    }
+                }
+                .focusGroup()
+                .semantics {
+                    field.title?.let { contentDescription = it }
+                    if (invalid) error(message ?: "输入有误")
+                    if (!field.enabled) disabled()
+                }
+                .clip(field.shape)
+                .background(colors.backgroundColor)
+                .border(if (active || invalid) 2.dp else 1.dp, border, field.shape),
+            propagateMinConstraints = true
+        ) {
+            CompositionLocalProvider(LocalContentColor provides colors.textColor) {
+                ProvideTextStyle(MaterialTheme.typography.bodyMedium) { content() }
+            }
+        }
+        val help = message ?: field.supportingText
+        if (!help.isNullOrBlank() || counter != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(
+                    help.orEmpty(), modifier = Modifier.weight(1f),
+                    color = if (message != null) colors.errorBorderColor else colors.hintColor,
+                    style = MaterialTheme.typography.labelSmall
+                )
+                if (counter != null) Text(counter, color = colors.hintColor, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun FieldActionButton(
+    field: FieldConfig,
+    description: String,
+    enabled: Boolean,
+    disabledAlpha: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier.heightIn(min = field.size.height)
+            .noRippleClickable(enabled = enabled, onClick = onClick)
+            .semantics { contentDescription = description }
+            .alpha(if (enabled) 1f else disabledAlpha),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+@Composable
+internal fun FieldDivider(field: FieldConfig) {
+    VerticalDivider(Modifier.height(field.size.height * 0.52f), color = field.colors.borderColor)
+}
