@@ -1,6 +1,7 @@
 package com.hamster.destop.component
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -8,10 +9,39 @@ import kotlin.test.Test
 
 @OptIn(ExperimentalTestApi::class)
 class ShowcaseTest {
+    private val showcaseGrid = hasScrollToIndexAction() and !hasAnyAncestor(hasScrollToIndexAction())
+
+    @Test
+    fun fileTreeExampleOpensFilesAndCollapsesFromMenu() = runComposeUiTest {
+        setContent { App() }
+        onNode(showcaseGrid).performScrollToNode(hasText("FileTree"))
+        onNodeWithText("projectService.spec.ts").performScrollTo().performMouseInput { doubleClick() }
+        onNodeWithText("已打开 projectService.spec.ts").performScrollTo().assertIsDisplayed()
+        onNodeWithText("services").performScrollTo().performMouseInput { rightClick() }
+        onNodeWithText("全部折叠").performClick()
+        onNodeWithText("api").assertDoesNotExist()
+        onNodeWithText("apps").performScrollTo().performClick()
+        onNodeWithText("api").assertIsDisplayed()
+    }
+
+    @Test
+    fun popoverAndShortcutExamplesAreInteractive() = runComposeUiTest {
+        setContent { App() }
+        onNode(showcaseGrid).performScrollToNode(hasText("Popover"))
+        val anchor = onNodeWithText("显示选项").performScrollTo()
+        anchor.performClick()
+        onNodeWithText("显示隐藏文件").performClick().assertIsOn()
+        onNodeWithText("完成").performClick()
+        onNodeWithText("显示隐藏文件").assertDoesNotExist()
+        onNodeWithText("Ctrl+Shift+S").performScrollTo().performMouseInput { click() }
+        onNodeWithText("请按下快捷键").performKeyInput { pressKey(Key.F7) }
+        onNodeWithText("F7").assertIsDisplayed()
+    }
+
     @Test
     fun tabExamplesSwitchIndependently() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Tabs（等宽）"))
+        onNode(showcaseGrid).performScrollToNode(hasText("Tabs（等宽）"))
         onNodeWithText("全部").assertIsSelected()
         onNodeWithText("进行中").performMouseInput { click() }
         onNodeWithText("主页").assertIsSelected()
@@ -23,7 +53,7 @@ class ShowcaseTest {
     @Test
     fun menuExampleUpdatesTheCount() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Menu"))
+        onNode(showcaseGrid).performScrollToNode(hasText("Menu"))
         val target = onNodeWithText("右键调整数量").performScrollTo()
         target.performMouseInput { rightClick() }
         onNodeWithText("清空").performMouseInput { click() }
@@ -32,12 +62,18 @@ class ShowcaseTest {
         onNodeWithText("减少一项").assertIsNotEnabled()
         onNodeWithText("恢复默认").performClick()
         onNodeWithText("当前 3 项").assertIsDisplayed()
+        target.performMouseInput { rightClick() }
+        onNodeWithText("设置数量").performClick()
+        onNodeWithText("更多数量").performClick()
+        onNodeWithText("50 项").performClick()
+        onNodeWithText("当前 50 项").assertIsDisplayed()
+        onNodeWithText("返回").assertDoesNotExist()
     }
 
     @Test
     fun skeletonExamplesCanFinishAndRestartIndependently() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("ImageSkeleton"))
+        onNode(showcaseGrid).performScrollToNode(hasText("ImageSkeleton"))
         val image = onNodeWithText("图片加载中").performScrollTo()
         val text = onNodeWithText("文字加载中").performScrollTo()
         val icon = onNodeWithContentDescription("首页图标")
@@ -57,7 +93,7 @@ class ShowcaseTest {
     @Test
     fun foldItemKeepsChildSwitchIndependentAcrossExpansions() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("FoldItem"))
+        onNode(showcaseGrid).performScrollToNode(hasText("FoldItem"))
         val header = onNodeWithText("首页设置")
         val child = onNodeWithText("显示最近访问")
         child.assertDoesNotExist()
@@ -73,7 +109,7 @@ class ShowcaseTest {
     @Test
     fun sliderShowsLiveAndCommittedValuesAndDrivesBothProgressCards() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Slider"))
+        onNode(showcaseGrid).performScrollToNode(hasText("Slider"))
         val volume = onNodeWithContentDescription("音量").performScrollTo()
         onNodeWithText("LinearProgress").assertIsDisplayed()
         onNodeWithText("CircularProgress").assertIsDisplayed()
@@ -97,7 +133,7 @@ class ShowcaseTest {
     @Test
     fun radioExamplesSelectIndependently() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("RadioItem"))
+        onNode(showcaseGrid).performScrollToNode(hasText("RadioItem"))
         onNodeWithContentDescription("高优先级").performScrollTo().performClick()
         onNodeWithContentDescription("中优先级").assertIsNotSelected()
         onNodeWithText("按修改时间").performScrollTo().performClick()
@@ -109,7 +145,7 @@ class ShowcaseTest {
     @Test
     fun breadcrumbReportsPositionForHiddenAndVisiblePaths() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Breadcrumb"))
+        onNode(showcaseGrid).performScrollToNode(hasText("Breadcrumb"))
         onNodeWithText("Breadcrumb").assertIsDisplayed()
         onNodeWithText("…").performScrollTo().performClick()
         onNodeWithText("设计资源").performClick()
@@ -133,7 +169,7 @@ class ShowcaseTest {
     @Test
     fun inputSearchShowsBasicAndSpecialGroups() = runComposeUiTest {
         setContent { App() }
-        onNode(hasScrollToIndexAction()).performScrollToNode(hasText("SearchInput"))
+        onNode(showcaseGrid).performScrollToNode(hasText("SearchInput"))
         onNodeWithText("试试 Input").performScrollTo().performClick()
         onNode(isFocused() and hasSetTextAction()).performTextInput("Input")
         onNodeWithContentDescription("搜索").performClick()

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,9 +34,10 @@ internal fun Modifier.popupItem(
 internal fun PopupList(
     highlightedIndex: Int,
     modifier: Modifier = Modifier,
+    list: LazyListState = rememberLazyListState(),
+    contentPadding: PaddingValues = PaddingValues(6.dp),
     content: LazyListScope.() -> Unit
 ) {
-    val list = rememberLazyListState()
     LaunchedEffect(list, highlightedIndex) {
         if (highlightedIndex < 0) return@LaunchedEffect
         val layout = list.layoutInfo
@@ -44,5 +46,5 @@ internal fun PopupList(
             list.scrollToItem(highlightedIndex)
         }
     }
-    LazyColumn(modifier = modifier, state = list, contentPadding = PaddingValues(6.dp), content = content)
+    LazyColumn(modifier = modifier, state = list, contentPadding = contentPadding, content = content)
 }

@@ -109,13 +109,14 @@ internal class AnchoredPopupPositionProvider(
 }
 
 @Composable
-internal fun rememberMenuPositionProvider(point: IntOffset?, config: PopupConfig): MenuPositionProvider {
+internal fun rememberMenuPositionProvider(point: IntOffset?, config: PopupConfig, minHeight: Dp): MenuPositionProvider {
     val density = LocalDensity.current
-    return remember(point, config, density) {
+    return remember(point, config, minHeight, density) {
         with(density) {
             MenuPositionProvider(
                 point, config.direction, config.spacing.roundToPx(), config.autoFlip,
-                IntOffset(config.horizontalOffset.roundToPx(), config.verticalOffset.roundToPx())
+                IntOffset(config.horizontalOffset.roundToPx(), config.verticalOffset.roundToPx()),
+                minOf(minHeight, config.size?.maxHeight ?: Dp.Infinity).roundToPx()
             )
         }
     }
@@ -127,12 +128,16 @@ internal class MenuPositionProvider(
     private val direction: PopupDirection,
     private val spacing: Int,
     private val autoFlip: Boolean,
-    private val offset: IntOffset
+    private val offset: IntOffset,
+    private val minHeight: Int = 0
 ) : PanelPositionProvider {
     override var availableSize by mutableStateOf<IntSize?>(null)
         private set
     override var transformOrigin by mutableStateOf(TransformOrigin(0f, 0f))
         private set
+    private var lastCursor: IntOffset? = null
+    private var lastWindow: IntSize? = null
+    private var useTop = false
 
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -148,9 +153,17 @@ internal class MenuPositionProvider(
         val width = popupContentSize.width
         val height = popupContentSize.height
         val useLeft = preferStart(direction == PopupDirection.Left, left, right, width)
-        val useTop = preferStart(direction == PopupDirection.Top, above, below, height)
+        // 同一次打开时固定纵向展开方向，子菜单变高后在原来的一侧滚动。
+        if (cursor != lastCursor || windowSize != lastWindow) {
+            useTop = preferStart(direction == PopupDirection.Top, above, below, maxOf(height, minHeight))
+            lastCursor = cursor
+            lastWindow = windowSize
+        }
         transformOrigin = TransformOrigin(if (useLeft) 1f else 0f, if (useTop) 1f else 0f)
-        availableSize = windowSize
+        val room = if (useTop) above else below
+        availableSize = if (autoFlip) {
+            IntSize(windowSize.width, room.coerceIn(0, windowSize.height))
+        } else windowSize
         val x = if (useLeft) left - width else cursor.x + spacing
         val y = if (useTop) above - height else cursor.y + spacing
         return IntOffset(

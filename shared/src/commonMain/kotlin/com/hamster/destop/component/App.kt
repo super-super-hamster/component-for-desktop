@@ -67,14 +67,15 @@ private val examples = buildList {
     }
     group("按钮", "IconButton" to "图标按钮", "Button" to "普通按钮", "SelectButton" to "单选和多选按钮")
     group("基础输入组件", "Input" to "文本输入框", "InputArea" to "多行文本输入框")
-    group("特殊输入组件", "SearchInput" to "搜索输入框", "InputOTP" to "分格验证码输入框",
+    group("特殊输入组件", "SearchInput" to "搜索输入框", "InputOTP" to "分格验证码输入框", "ShortcutInput" to "快捷键录制",
         "Input（密码）" to "密码输入框", "Input（补全）" to "正则限制与 Tab 补全")
     group("选择控件", "CheckBox" to "复选框", "Switch" to "开关", "Radio" to "单选框",
         "Select" to "下拉选择框", "NumberSelect" to "数字输入框", "Slider" to "滑块")
     group("列表项", "ClickItem" to "可点击列表项", "SwitchItem" to "开关列表项",
         "CheckItem" to "复选列表项", "RadioItem" to "单选列表项", "FoldItem" to "可折叠列表项")
     group("提示与导航", "Tooltip" to "悬停提示", "Breadcrumb" to "面包屑导航", "Menu" to "右键菜单",
-        "Tabs（等宽）" to "等宽文字标签", "Tabs（自适应）" to "自适应图文标签")
+        "Tabs（等宽）" to "等宽文字标签", "Tabs（自适应）" to "自适应图文标签", "Popover" to "悬浮面板",
+        "FileTree" to "文件树")
     group("进度与加载", "LinearProgress" to "横向进度条", "CircularProgress" to "环形进度条",
         "ImageSkeleton" to "图片骨架屏", "TextSkeleton" to "文字骨架屏")
 }
@@ -110,6 +111,10 @@ fun App() {
     var statusTab by remember { mutableIntStateOf(0) }
     var sectionTab by remember { mutableIntStateOf(0) }
     var menuCount by remember { mutableStateOf(3) }
+    var showHiddenFiles by remember { mutableStateOf(false) }
+    var shortcut by remember { mutableStateOf("Ctrl+Shift+S") }
+    val tree = rememberFileTreeState(setOf("apps", "api", "src", "tests", "services"))
+    var openedFile by remember { mutableStateOf<String?>(null) }
     var clickedPath by remember { mutableStateOf<Int?>(null) }
     MaterialTheme {
         val focus = LocalFocusManager.current
@@ -517,6 +522,19 @@ fun App() {
                                 MenuItem("增加一项", painterResource(Res.drawable.add_line), "Ctrl++") { menuCount++ },
                                 MenuItem("减少一项", painterResource(Res.drawable.minimize_line), "Ctrl+-",
                                     enabled = menuCount > 0) { menuCount-- },
+                                MenuItem(
+                                    text = "设置数量",
+                                    children = listOf(
+                                        MenuItem("5 项") { menuCount = 5 },
+                                        MenuItem("10 项") { menuCount = 10 },
+                                        MenuItem(
+                                            text = "更多数量",
+                                            children = listOf(20, 50, 100).map { count ->
+                                                MenuItem("$count 项") { menuCount = count }
+                                            }
+                                        )
+                                    )
+                                ),
                                 MenuItem("恢复默认", enabled = menuCount != 3) { menuCount = 3 },
                                 MenuItem("清空", painterResource(Res.drawable.eraser_line), "Delete",
                                     enabled = menuCount > 0, destructive = true, dividerBefore = true) { menuCount = 0 }
@@ -559,9 +577,73 @@ fun App() {
                         }
                     }
                 }
+                item {
+                    ComponentCard("Popover") {
+                        Popover(anchor = { open ->
+                            Button(onClick = open) { Text("显示选项") }
+                        }) {
+                            SwitchItem("显示隐藏文件", showHiddenFiles, { showHiddenFiles = it })
+                            Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("完成") }
+                        }
+                    }
+                }
+                item {
+                    ComponentCard("ShortcutInput") {
+                        ShortcutInput(
+                            value = shortcut,
+                            onValueChange = { shortcut = it },
+                            supportingText = "点击录制，按 Esc 取消"
+                        )
+                    }
+                }
+                item {
+                    ComponentCard("FileTree") {
+                        Column {
+                            FileTree(
+                                nodes = sampleTree,
+                                state = tree,
+                                modifier = Modifier.fillMaxWidth().height(288.dp),
+                                onDoubleClick = { openedFile = it.name },
+                                menuItems = { node ->
+                                    listOf(
+                                        if (node.children == null) {
+                                            MenuItem("打开") { openedFile = node.name }
+                                        } else {
+                                            val expanded = node.id in tree.expandedIds
+                                            MenuItem(if (expanded) "折叠" else "展开") { tree.toggle(node.id) }
+                                        },
+                                        MenuItem("全部展开", dividerBefore = true) { tree.expandAll() },
+                                        MenuItem("全部折叠") { tree.collapseAll() }
+                                    )
+                                }
+                            )
+                            Text(
+                                openedFile?.let { "已打开 $it" } ?: "双击文件打开，右键查看更多操作",
+                                modifier = Modifier.padding(top = 8.dp),
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+private val sampleTree = run {
+    fun file(name: String) = FileTreeNode(name, name)
+    fun folder(name: String, vararg children: FileTreeNode) = FileTreeNode(name, name, children.toList())
+    val tests = folder(
+        "tests",
+        folder("services", file("projectService.spec.ts")),
+        folder("middlewares", file("cliAuthMiddleware.spec.ts")),
+        folder("utils", file("email.spec.ts"))
+    )
+    val src = folder(
+        "src", folder("lib", file("client.ts")), folder("routes", file("license.ts")),
+        tests, file("auth.ts"), file("index.ts"), file("openapi.ts")
+    )
+    listOf(folder("apps", folder("api", src)), file("README.md"))
 }
 
 @Composable

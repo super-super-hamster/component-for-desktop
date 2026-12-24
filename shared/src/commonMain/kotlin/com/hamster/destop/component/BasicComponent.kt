@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -20,11 +21,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,6 +62,9 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
@@ -70,6 +77,8 @@ import com.hamster.destop.component.function.rememberAnchoredPopupPositionProvid
 import com.hamster.destop.component.parameter.blueLight
 import com.hamster.destop.component.parameter.cardColor
 import com.hamster.destop.component.parameter.gray2Light
+import com.hamster.destop.component.parameter.gray5Light
+import com.hamster.destop.component.parameter.grayLight
 import com.hamster.destop.component.parameter.greenLight
 import com.hamster.destop.component.parameter.shadowColor
 import com.hamster.destop.component.parameter.squircleShape
@@ -209,6 +218,39 @@ internal fun TooltipScope.TooltipContent(
         maxWidth = maxWidth
     ) {
         Text(text, modifier = Modifier.padding(2.dp), fontSize = fontSize)
+    }
+}
+
+/** 将快捷键拆成独立键帽，仅展示按键，不注册快捷键。加号键可写作 "Ctrl++"。 */
+@Composable
+fun Shortcut(
+    shortcut: String,
+    modifier: Modifier = Modifier,
+    backgroundColor: Color = gray5Light,
+    textColor: Color = shadowColor
+) {
+    if (shortcut.isBlank()) return
+    val keys = remember(shortcut) {
+        val labels = shortcut.split('+').map { it.trim() }.filter { it.isNotEmpty() }
+        // 末尾的加号是按键本身，例如 "Ctrl++" 或 "Ctrl + +"。
+        if (shortcut.trimEnd().endsWith('+')) labels + "+" else labels
+    }
+    Row(
+        modifier = modifier.clearAndSetSemantics { text = AnnotatedString(keys.joinToString("+")) },
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        keys.forEachIndexed { index, key ->
+            if (index > 0) Text("+", color = grayLight, fontSize = 11.sp, lineHeight = 14.sp)
+            Box(
+                modifier = Modifier.height(20.dp).widthIn(min = 20.dp)
+                    .background(backgroundColor, RoundedCornerShape(4.dp))
+                    .padding(horizontal = 5.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(key, color = textColor, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+            }
+        }
     }
 }
 

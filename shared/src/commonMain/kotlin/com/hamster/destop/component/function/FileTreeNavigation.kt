@@ -1,0 +1,109 @@
+package com.hamster.destop.component.function
+
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import com.hamster.destop.component.FileTreeNode
+import com.hamster.destop.component.FileTreeState
+
+internal class TreeEntry(val node: FileTreeNode, val parent: TreeEntry?) {
+    val depth: Int = (parent?.depth ?: -1) + 1
+    val expandable = !node.children.isNullOrEmpty()
+}
+
+/** 数据变化时建立一次索引。展开时只访问可见分支，定位时沿父指针向上查找。 */
+internal class FileTreeIndex(private val roots: List<FileTreeNode>) {
+    private val entries = mutableMapOf<String, TreeEntry>()
+    val folders = mutableSetOf<String>()
+
+    init {
+        val pending = ArrayDeque<TreeEntry>()
+        roots.forEach { pending.addLast(TreeEntry(it, null)) }
+        while (pending.isNotEmpty()) {
+            val entry = pending.removeLast()
+            val node = entry.node
+            require(entries.put(node.id, entry) == null) { "FileTree 节点 id 重复: ${node.id}" }
+            if (node.enabled && entry.expandable) folders.add(node.id)
+            node.children?.forEach { pending.addLast(TreeEntry(it, entry)) }
+        }
+    }
+
+    operator fun get(id: String) = entries[id]
+
+    fun visible(expanded: Set<String>): List<TreeEntry> = buildList {
+        val pending = ArrayDeque<Iterator<FileTreeNode>>()
+        pending.addLast(roots.iterator())
+        while (pending.isNotEmpty()) {
+            val siblings = pending.last()
+            if (!siblings.hasNext()) {
+                pending.removeLast()
+                continue
+            }
+            val node = siblings.next()
+            add(entries.getValue(node.id))
+            if (node.enabled && node.id in expanded && !node.children.isNullOrEmpty()) {
+                pending.addLast(node.children.iterator())
+            }
+        }
+    }
+}
+
+/** 从下沿移出时贴底滚动，方向键每次只需移动一行。 */
+internal suspend fun LazyListState.scrollToTreeNode(rows: List<TreeEntry>, id: String) {
+    val position = rows.indexOfFirst { it.node.id == id }
+    if (position < 0) return
+    val layout = layoutInfo
+    val item = layout.visibleItemsInfo.firstOrNull { it.key == id }
+    if (item != null && item.offset >= 0 && item.offset + item.size <= layout.viewportEndOffset) return
+    val first = layout.visibleItemsInfo.firstOrNull()
+    val offset = if (first != null && position > first.index) {
+        (first.size - layout.viewportEndOffset).coerceAtMost(0)
+    } else 0
+    scrollToItem(position, offset)
+}
+
+internal fun FileTreeState.handleTreeKey(
+    event: KeyEvent,
+    rows: List<TreeEntry>,
+    toggleFolder: (FileTreeNode) -> Unit,
+    openFile: (FileTreeNode) -> Unit
+): Boolean {
+    if (event.type != KeyEventType.KeyDown) return false
+    val key = event.key
+    val current = rows.indexOfFirst { it.node.id == selectedId }
+    fun move(indices: IntProgression) {
+        val target = indices.firstOrNull { rows[it].node.enabled } ?: return
+        selectAndScroll(rows[target].node.id)
+    }
+    when (key) {
+        Key.DirectionDown -> move(current + 1..rows.lastIndex)
+        Key.DirectionUp -> move((if (current < 0) rows.lastIndex else current - 1) downTo 0)
+        else -> {
+            val entry = rows.getOrNull(current) ?: return false
+            val node = entry.node
+            when {
+                key == Key.DirectionRight -> {
+                    if (node.id !in expandedIds) {
+                        if (entry.expandable) toggleFolder(node)
+                    } else {
+                        val child = node.children?.firstOrNull { it.enabled }
+                        if (child != null) selectAndScroll(child.id)
+                    }
+                }
+                key == Key.DirectionLeft -> {
+                    if (node.id in expandedIds) toggleFolder(node)
+                    else entry.parent?.let { selectAndScroll(it.node.id) }
+                }
+                event.isEnter -> {
+                    if (entry.expandable) toggleFolder(node)
+                    else if (node.children == null) openFile(node)
+                }
+                else -> return false
+            }
+        }
+    }
+    return true
+}

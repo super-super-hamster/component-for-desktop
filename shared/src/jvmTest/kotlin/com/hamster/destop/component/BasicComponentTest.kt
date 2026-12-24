@@ -9,8 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
@@ -23,6 +28,35 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class BasicComponentTest {
+    @Test
+    fun shortcutSeparatesKeycapsAndKeepsLiteralPlus() = runComposeUiTest {
+        val shortcut = mutableStateOf("Ctrl + C")
+        setContent {
+            Shortcut(shortcut.value, Modifier.testTag("keys"), backgroundColor = Color.Blue, textColor = Color.White)
+        }
+        val keys = onNodeWithTag("keys")
+        fun check(input: String, label: String, count: Int) {
+            runOnIdle { shortcut.value = input }
+            keys.assertTextEquals(label).assertHeightIsEqualTo(20.dp)
+            // 沿键帽顶部统计独立的背景色区间，连接符不应该有底色。
+            val pixels = keys.captureToImage().toPixelMap()
+            val y = pixels.height / 10
+            val runs = (0 until pixels.width).count { x ->
+                pixels[x, y] == Color.Blue && (x == 0 || pixels[x - 1, y] != Color.Blue)
+            }
+            assertEquals(count, runs, input)
+        }
+        check("Ctrl + C", "Ctrl+C", 2)
+        check("Ctrl+Shift+S", "Ctrl+Shift+S", 3)
+        check("Ctrl++", "Ctrl++", 2)
+        check("Ctrl + +", "Ctrl++", 2)
+        check("Ctrl+-", "Ctrl+-", 2)
+        check("Delete", "Delete", 1)
+        check("+", "+", 1)
+        runOnIdle { shortcut.value = "   " }
+        keys.assertDoesNotExist()
+    }
+
     @Test
     fun tooltipFlipsBelowTopEdgeAndAppliesBothOffsets() = runComposeUiTest {
         val verticalOffset = mutableStateOf(0.dp)

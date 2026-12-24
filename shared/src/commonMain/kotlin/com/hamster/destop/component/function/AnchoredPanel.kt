@@ -62,11 +62,14 @@ internal fun BoxScope.AnchoredPanel(
                 consumePointerInputOutside = consumePointerInputOutside
             ),
             onPreviewKeyEvent = { event ->
-                when {
-                    !expanded || event.type != KeyEventType.KeyDown -> false
-                    event.key == Key.Escape -> { onDismiss(); true }
-                    else -> onKey(event)
-                }
+                expanded && event.type == KeyEventType.KeyDown && event.key != Key.Escape && onKey(event)
+            },
+            // 让录制快捷键等内部交互先处理 Esc，未消费时才关闭面板。
+            onKeyEvent = { event ->
+                if (expanded && event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
+                    if (!onKey(event)) onDismiss()
+                    true
+                } else false
             }
         ) {
             val available = provider.availableSize

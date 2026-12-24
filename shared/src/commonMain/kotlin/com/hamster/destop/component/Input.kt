@@ -315,34 +315,154 @@ private fun TextEditor(
             }
             trailingContent?.invoke()
             if (hasPasswordToggle || showClearButton) {
-                var clearCount by remember(hasPasswordToggle) { mutableIntStateOf(0) }
                 val position = if (area) Modifier.align(Alignment.Top).padding(top = 4.dp) else Modifier
-                val description = when {
-                    !hasPasswordToggle -> "清除内容"
-                    passwordVisible -> "隐藏密码"
-                    else -> "显示密码"
-                }
-                IconButton(
-                    enabled = if (hasPasswordToggle) field.enabled else field.editable && editor.text.isNotEmpty(),
-                    modifier = position.padding(end = 4.dp).focusProperties { canFocus = hasPasswordToggle }
-                        .semantics { contentDescription = description },
-                    size = minOf(32.dp, field.size.height),
-                    onClick = {
-                        if (hasPasswordToggle) {
+                if (hasPasswordToggle) {
+                    IconButton(
+                        enabled = field.enabled,
+                        modifier = position.padding(end = 4.dp).semantics {
+                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                        },
+                        size = minOf(32.dp, field.size.height),
+                        onClick = {
                             passwordVisible = !passwordVisible
-                        } else {
-                            editor.setTextAndPlaceCursorAtEnd("")
-                            clearCount++
+                            requester.requestFocus()
                         }
+                    ) { LottieIcon(LottieIcons.Eye, atEnd = !passwordVisible) }
+                } else {
+                    FieldClearButton(field, editor.text.isNotEmpty(), position) {
+                        editor.setTextAndPlaceCursorAtEnd("")
                         requester.requestFocus()
                     }
-                ) {
-                    if (hasPasswordToggle) LottieIcon(LottieIcons.Eye, atEnd = !passwordVisible)
-                    else LottieIcon(LottieIcons.Eraser, playCount = clearCount)
                 }
             }
         }
         popup()
+    }
+}
+
+@Composable
+private fun FieldClearButton(
+    field: FieldConfig,
+    hasValue: Boolean,
+    modifier: Modifier = Modifier,
+    onClear: () -> Unit
+) {
+    var clearCount by remember { mutableIntStateOf(0) }
+    IconButton(
+        enabled = field.editable && hasValue,
+        modifier = modifier.padding(end = 4.dp).focusProperties { canFocus = false }
+            .semantics { contentDescription = "清除内容" },
+        size = minOf(32.dp, field.size.height),
+        onClick = {
+            clearCount++
+            onClear()
+        }
+    ) { LottieIcon(LottieIcons.Eraser, playCount = clearCount) }
+}
+
+/**
+ * 点击后录制一个按键组合，返回可直接用于 [Shortcut]、[MenuItem.shortcut] 的字符串。
+ * Esc、失焦取消录制，清空返回空字符串。提供 [defaultValue] 时显示恢复按钮。
+ * [isConflict] 返回 true 时提示冲突并保留原值，不负责注册系统快捷键。
+ */
+@Composable
+fun ShortcutInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = squircleShapeSmall,
+    size: DpSize = FieldDefaults.inputSize,
+    title: String? = null,
+    enabled: Boolean = true,
+    readOnly: Boolean = false,
+    isError: Boolean = false,
+    errorText: String? = null,
+    supportingText: String? = null,
+    colors: FieldColors = FieldDefaults.colors(),
+    hint: String = "点击录制快捷键",
+    showClearButton: Boolean = true,
+    defaultValue: String? = null,
+    isConflict: (String) -> Boolean = { false },
+    conflictText: String = "快捷键已被占用"
+) {
+    val field = FieldConfig(shape, size, title, enabled, readOnly, isError, errorText, supportingText, colors)
+    val requester = remember { FocusRequester() }
+    var recording by remember(value, field.editable) { mutableStateOf(false) }
+    var preview by remember { mutableStateOf("") }
+    var conflict by remember(value, field.editable) { mutableStateOf(false) }
+
+    fun cancel() {
+        recording = false
+        preview = ""
+        conflict = false
+    }
+    fun commit(shortcut: String) {
+        if (!field.editable) return
+        if (shortcut != value && shortcut.isNotEmpty() && isConflict(shortcut)) {
+            conflict = true
+            preview = shortcut
+            return
+        }
+        cancel()
+        if (shortcut != value) onValueChange(shortcut)
+    }
+
+    FieldFrame(
+        field, modifier, interactionActive = recording,
+        localError = if (conflict) conflictText else null
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.weight(1f).heightIn(min = size.height)
+                    .focusRequester(requester)
+                    .onFocusChanged { if (!it.isFocused) cancel() }
+                    .onPreviewKeyEvent { event ->
+                        if (!recording || !field.editable) return@onPreviewKeyEvent false
+                        when {
+                            event.key == Key.Escape -> cancel()
+                            event.key == Key.Tab && !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed -> {
+                                cancel()
+                                return@onPreviewKeyEvent false
+                            }
+                            event.key.isShortcutModifier -> {
+                                if (!conflict) preview = event.shortcutLabel().orEmpty()
+                            }
+                            event.type == KeyEventType.KeyDown -> event.shortcutLabel()?.let(::commit)
+                        }
+                        true
+                    }
+                    .noRippleClickable(enabled = field.editable) {
+                        requester.requestFocus()
+                        preview = ""
+                        conflict = false
+                        recording = true
+                    }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                val displayed = if (recording) preview else value
+                if (displayed.isBlank()) {
+                    Text(
+                        if (recording) "请按下快捷键" else hint,
+                        color = colors.hintColor, maxLines = 1, overflow = TextOverflow.Ellipsis
+                    )
+                } else {
+                    Shortcut(displayed, Modifier.horizontalScroll(rememberScrollState()), textColor = colors.textColor)
+                }
+            }
+            if (defaultValue != null) {
+                Button(
+                    onClick = { commit(defaultValue) },
+                    enabled = field.editable && value != defaultValue,
+                    backgroundColor = Color.Transparent,
+                    hoverColor = hoverBackgroundColor,
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                ) { Text("恢复默认", color = colors.textColor, style = MaterialTheme.typography.labelSmall) }
+            }
+            if (showClearButton) {
+                FieldClearButton(field, value.isNotEmpty()) { commit("") }
+            }
+        }
     }
 }
 

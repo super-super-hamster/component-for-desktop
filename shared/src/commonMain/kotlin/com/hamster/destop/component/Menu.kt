@@ -1,5 +1,8 @@
 package com.hamster.destop.component
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
@@ -16,27 +19,61 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.*
+import component.shared.generated.resources.Res
+import component.shared.generated.resources.left_line
+import component.shared.generated.resources.right_line
+import org.jetbrains.compose.resources.painterResource
 
-/** [shortcut] 仅用于展示。首项的 [dividerBefore] 会被忽略。 */
-data class MenuItem(
+private val submenuAction: () -> Unit = {}
+
+/** 普通项通过 [onClick] 执行操作，子菜单入口只接受 [children]。空子菜单自动禁用。 */
+@ExposedCopyVisibility // 保留已有普通菜单项的 copy 调用。
+data class MenuItem private constructor(
     val text: String,
-    val icon: Painter? = null,
-    val shortcut: String? = null,
-    val enabled: Boolean = true,
-    val destructive: Boolean = false,
-    val dividerBefore: Boolean = false,
-    val onClick: () -> Unit
-)
+    val icon: Painter?,
+    val shortcut: String?,
+    val enabled: Boolean,
+    val destructive: Boolean,
+    val dividerBefore: Boolean,
+    val onClick: () -> Unit,
+    val children: List<MenuItem>?
+) {
+    init {
+        // copy 也必须遵守两种构造方式的限制。
+        if (children != null) {
+            require(shortcut == null && !destructive && onClick === submenuAction)
+            require(!enabled || children.isNotEmpty())
+        }
+    }
+
+    constructor(
+        text: String,
+        icon: Painter? = null,
+        shortcut: String? = null,
+        enabled: Boolean = true,
+        destructive: Boolean = false,
+        dividerBefore: Boolean = false,
+        onClick: () -> Unit
+    ) : this(text, icon, shortcut, enabled, destructive, dividerBefore, onClick, null)
+
+    constructor(
+        text: String,
+        children: List<MenuItem>,
+        icon: Painter? = null,
+        enabled: Boolean = true,
+        dividerBefore: Boolean = false
+    ) : this(text, icon, null, enabled && children.isNotEmpty(), false, dividerBefore, submenuAction, children)
+}
 
 /**
  * 在 [content] 上右键打开菜单，或聚焦后按 Shift + F10。
  * 默认向右下展开，Top 优先向上，Left 优先向左。空间不足时按轴独立翻转。
+ * 点击或按右方向键进入子菜单，左方向键和 Esc 逐级返回，点击外部关闭整个菜单。
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
@@ -48,28 +85,7 @@ fun Menu(
     content: @Composable () -> Unit
 ) {
     val active = enabled && items.isNotEmpty()
-    var expanded by remember(active) { mutableStateOf(false) }
-    // 收起动画期间保留上一次的坐标。
-    var point by remember { mutableStateOf<IntOffset?>(null) }
-    val indices = remember(items.size) { items.indices.toList() }
-    val navigation = rememberPopupNavigation(indices, key = { it }, enabled = { items[it].enabled })
-    var mouseHighlight by remember { mutableStateOf(false) }
-
-    fun open(position: IntOffset?) {
-        point = position
-        mouseHighlight = false
-        navigation.clear()
-        if (position == null) navigation.move(Key.DirectionDown)
-        expanded = true
-    }
-
-    val choose: (Int) -> Unit = { index ->
-        val item = items[index]
-        if (expanded && item.enabled) {
-            expanded = false
-            item.onClick()
-        }
-    }
+    var session by remember { mutableStateOf<MenuNavigation?>(null) }
     Box(
         modifier
             .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
@@ -77,13 +93,13 @@ fun Menu(
                     val change = event.changes.first()
                     if (!change.isConsumed) {
                         change.consume()
-                        open(change.position.round())
+                        session = MenuNavigation(change.position.round(), items)
                     }
                 }
             }
             .onPreviewKeyEvent { event ->
                 if (active && event.type == KeyEventType.KeyDown && event.isShiftPressed && event.key == Key.F10) {
-                    open(null)
+                    session = MenuNavigation(null, items)
                     true
                 } else false
             }
@@ -91,64 +107,112 @@ fun Menu(
         propagateMinConstraints = true
     ) {
         content()
+        val menu = session ?: return@Box
+        val valid = active && menu.level.items(items).isNotEmpty()
+        LaunchedEffect(valid) { if (!valid) menu.dismiss() }
+        // 两行、上下内边距和分割线，避免只有返回行可见。
+        val minHeight = if (items.any { it.enabled && it.children != null }) popupItemMinHeight * 2 + 21.dp else 0.dp
+        val provider = key(menu) { rememberMenuPositionProvider(menu.point, popupConfig, minHeight) }
         AnchoredPanel(
-            expanded = expanded,
+            expanded = menu.expanded && valid,
             config = popupConfig,
             defaultSize = PopupSize(220.dp, 320.dp),
-            onDismiss = { expanded = false },
-            // 外部再次右键时，让同一按下事件传到新的触发区域。
+            onDismiss = menu::dismiss,
             consumePointerInputOutside = false,
-            positionProvider = rememberMenuPositionProvider(point, popupConfig),
-            onKey = { event ->
-                mouseHighlight = false
-                when (event.key) {
-                    Key.MoveHome, Key.MoveEnd -> {
-                        navigation.clear()
-                        navigation.move(if (event.key == Key.MoveHome) Key.DirectionDown else Key.DirectionUp)
-                    }
-                    else -> navigation.onKey(event, choose = choose)
-                }
-            }
+            positionProvider = provider,
+            onKey = { menu.onKey(it, items) }
         ) {
-            val reserveIcon = items.any { it.icon != null }
-            val highlighted = navigation.index
-            // 在列表上判断鼠标是否真的移动，避免键盘滚动让新出现的行抢走高亮。
-            PopupList(
-                highlightedIndex = if (mouseHighlight) -1 else highlighted,
-                modifier = Modifier
-                    .onPointerEvent(PointerEventType.Enter, PointerEventPass.Initial) { mouseHighlight = true }
-                    .onPointerEvent(PointerEventType.Move, PointerEventPass.Initial) { event ->
-                        if (event.changes.any { it.position != it.previousPosition }) mouseHighlight = true
-                    }
-                    .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { mouseHighlight = true }
-            ) {
-                itemsIndexed(items) { index, item ->
-                    if (index > 0 && item.dividerBefore) {
-                        HorizontalDivider(
-                            Modifier.padding(vertical = 4.dp),
-                            thickness = 1.dp,
-                            color = gray4Light
-                        )
-                    }
-                    val hover = {
-                        if (mouseHighlight) navigation.highlight(index.takeIf { item.enabled })
-                    }
-                    MenuRow(
-                        item = item,
-                        reserveIcon = reserveIcon,
-                        highlighted = index == highlighted,
-                        modifier = Modifier
-                            .onPointerEvent(PointerEventType.Enter) { hover() }
-                            .onPointerEvent(PointerEventType.Move) { hover() }
-                            .onPointerEvent(PointerEventType.Exit) {
-                                if (mouseHighlight && navigation.current == index) navigation.clear()
-                            },
-                        onClick = { choose(index) }
-                    )
-                }
+            DisposableEffect(menu) {
+                onDispose { if (session === menu) session = null }
+            }
+            key(menu) { MenuPages(menu, items) }
+        }
+    }
+}
+
+private const val menuTransitionMillis = 220
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun MenuPages(menu: MenuNavigation, items: List<MenuItem>) {
+    // 只根据整个面板内的真实鼠标移动切换输入方式，避免滚动和换页抢走键盘高亮。
+    AnimatedContent(
+        targetState = menu.level,
+        modifier = Modifier
+            .onPointerEvent(PointerEventType.Enter, PointerEventPass.Initial) { menu.usingMouse = true }
+            .onPointerEvent(PointerEventType.Move, PointerEventPass.Initial) { event ->
+                if (event.changes.any { it.position != it.previousPosition }) menu.usingMouse = true
+            }
+            .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { menu.usingMouse = true },
+        transitionSpec = {
+            val direction = if (targetState.depth > initialState.depth) 1 else -1
+            val enter = slideInHorizontally(tween(menuTransitionMillis)) { direction * it / 4 } +
+                fadeIn(tween(menuTransitionMillis))
+            val exit = slideOutHorizontally(tween(menuTransitionMillis)) { -direction * it / 4 } +
+                fadeOut(tween(menuTransitionMillis))
+            (enter togetherWith exit).using(SizeTransform { _, _ ->
+                tween(menuTransitionMillis, easing = FastOutSlowInEasing)
+            })
+        },
+        label = "MenuLevel"
+    ) { page ->
+        // 两页重叠时，不让连续点击穿透到刚滑入的菜单项。
+        val interactive = transition.currentState == EnterExitState.Visible && page === menu.level
+        MenuPage(menu, page, items, interactive)
+    }
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun MenuPage(menu: MenuNavigation, page: MenuLevel, root: List<MenuItem>, interactive: Boolean) {
+    val items = page.items(root)
+    val navigation = remember(page, items, items.size) { page.navigation(items) }
+    val highlighted = navigation.current
+    val hasBack = page.parent != null
+    val reserveIcon = hasBack || items.any { it.icon != null }
+
+    @Composable
+    fun Entry(index: Int, item: MenuItem) {
+        val hover = {
+            if (interactive && menu.usingMouse) navigation.highlight(index.takeIf { item.enabled })
+        }
+        MenuRow(
+            item = item,
+            reserveIcon = reserveIcon,
+            highlighted = index == highlighted,
+            modifier = Modifier
+                .onPointerEvent(PointerEventType.Enter) { hover() }
+                .onPointerEvent(PointerEventType.Move) { hover() }
+                .onPointerEvent(PointerEventType.Exit) {
+                    if (interactive && menu.usingMouse && navigation.current == index) navigation.clear()
+                },
+            onClick = { if (interactive) menu.choose(page, index, root, keyboard = false) }
+        )
+    }
+
+    Column {
+        if (hasBack) {
+            Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
+                Entry(MenuLevel.Back, MenuItem("返回", painterResource(Res.drawable.left_line)) {})
+                MenuDivider()
+            }
+        }
+        PopupList(
+            highlightedIndex = if (menu.usingMouse || menu.level !== page) -1 else menu.revealIndex,
+            list = page.list,
+            contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = if (hasBack) 0.dp else 6.dp, bottom = 6.dp)
+        ) {
+            itemsIndexed(items) { index, item ->
+                if (index > 0 && item.dividerBefore) MenuDivider()
+                Entry(index, item)
             }
         }
     }
+}
+
+@Composable
+private fun MenuDivider() {
+    HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = 1.dp, color = gray4Light)
 }
 
 @Composable
@@ -180,8 +244,13 @@ private fun MenuRow(
             item.text, Modifier.weight(1f), color = color, fontSize = 14.sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis
         )
-        item.shortcut?.takeIf { it.isNotBlank() }?.let {
-            Text(it, color = grayLight, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.children != null) {
+            Image(
+                painterResource(Res.drawable.right_line), contentDescription = "子菜单",
+                modifier = Modifier.size(18.dp), colorFilter = ColorFilter.tint(color)
+            )
+        } else if (item.shortcut != null) {
+            Shortcut(item.shortcut, backgroundColor = if (highlighted) gray4Light else gray5Light)
         }
     }
 }
