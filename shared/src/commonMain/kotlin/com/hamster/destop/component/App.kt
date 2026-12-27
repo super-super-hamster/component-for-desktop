@@ -50,7 +50,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.PopupDirection
+import com.hamster.destop.component.function.localToday
 import com.hamster.destop.component.function.radioKeys
+import com.hamster.destop.component.parameter.CalendarConfig
 import com.hamster.destop.component.parameter.ComponentStyle
 import com.hamster.destop.component.parameter.LocalComponentStyle
 import com.hamster.destop.component.parameter.PopupConfig
@@ -65,6 +67,8 @@ import component.shared.generated.resources.home_4_line
 import component.shared.generated.resources.minimize_line
 import component.shared.generated.resources.search_line
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.number
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
@@ -90,7 +94,8 @@ private val examples = buildList {
     group("提示与导航", "Tooltip" to "悬停提示", "Breadcrumb" to "面包屑导航", "Menu" to "右键菜单",
         "Tabs（等宽）" to "等宽文字标签", "Tabs（自适应）" to "自适应图文标签", "Popover" to "悬浮面板",
         "FileTree" to "文件树")
-    group("日期选择", "Calendar" to "日历", "DatePicker" to "日期选择器", "DateRangePicker" to "日期区间选择器")
+    group("日期选择", "Calendar" to "日历", "DatePicker" to "日期选择器", "DateRangePicker" to "日期区间选择器",
+        "TimePicker" to "时间选择器")
     group("进度与加载", "LinearProgress" to "横向进度条", "CircularProgress" to "环形进度条",
         "ImageSkeleton" to "图片骨架屏", "TextSkeleton" to "文字骨架屏")
 }
@@ -149,6 +154,10 @@ private fun Showcase(style: ComponentStyle, onStyleChange: (ComponentStyle) -> U
     val tree = rememberFileTreeState(setOf("apps", "api", "src", "tests", "services"))
     var openedFile by remember { mutableStateOf<String?>(null) }
     var calendarDay by remember { mutableStateOf<LocalDate?>(null) }
+    var taskTime by remember { mutableStateOf<LocalTime?>(LocalTime(14, 30, 25)) }
+    var editTime by remember { mutableStateOf(false) }
+    var editDate by remember { mutableStateOf(false) }
+    var editRange by remember { mutableStateOf(false) }
     var dueDate by remember { mutableStateOf<LocalDate?>(null) }
     var reportDates by remember { mutableStateOf<DateRange?>(null) }
     var presetsOpen by remember { mutableStateOf(true) }
@@ -679,34 +688,77 @@ private fun Showcase(style: ComponentStyle, onStyleChange: (ComponentStyle) -> U
                 }
                 item {
                     ComponentCard("Calendar") {
-                        Calendar(selectedDate = calendarDay, onDateSelected = { calendarDay = it })
+                        val unavailable = remember { localToday().let { LocalDate(it.year, it.month, 17) } }
+                        Calendar(
+                            selectedDate = calendarDay,
+                            onDateSelected = { calendarDay = it },
+                            validateDate = { if (it == unavailable) "这一天已约满，请选择其他日期" else null },
+                            selectionHint = { if (it == null) "点击 ${unavailable.month.number} 月 17 日查看不可选提示" else null },
+                            calendarConfig = CalendarConfig(showWeekNumbers = true)
+                        ) {
+                            if (date == unavailable) {
+                                DayNumber(
+                                    Modifier.semantics { contentDescription = "预约已满" },
+                                    underlineColor = componentStyle.danger
+                                )
+                            } else {
+                                DayNumber()
+                            }
+                        }
                     }
                 }
                 item {
                     ComponentCard("DatePicker") {
-                        DatePicker(
-                            value = dueDate,
-                            onValueChange = { dueDate = it },
-                            title = "截止日期",
-                            supportingText = "点击年月可快速跳转"
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DatePicker(
+                                value = dueDate,
+                                onValueChange = { dueDate = it },
+                                title = "截止日期",
+                                allowTextInput = editDate,
+                                supportingText = if (editDate) "输入 20261207，回车确认" else "点击年月可快速跳转"
+                            )
+                            SwitchItem("手动输入日期", editDate, { editDate = it })
+                        }
                     }
                 }
                 item {
                     ComponentCard("DateRangePicker") {
-                        DateRangePicker(
-                            value = reportDates,
-                            onValueChange = { reportDates = it },
-                            title = "报表日期",
-                            presets = reportPresets,
-                            presetsExpanded = presetsOpen,
-                            onPresetsExpandedChange = { presetsOpen = it },
-                            selectionHint = { start, end ->
-                                if (start != null && end == null) "已选 $start，请选择另一端" else null
-                            },
-                            validateRange = { if (it.days > 31) "报表日期不能超过 31 天" else null },
-                            supportingText = "可跨月选择，最多 31 天"
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DateRangePicker(
+                                value = reportDates,
+                                onValueChange = { reportDates = it },
+                                title = "报表日期",
+                                presets = reportPresets,
+                                presetsExpanded = presetsOpen,
+                                onPresetsExpandedChange = { presetsOpen = it },
+                                selectionHint = { start, end ->
+                                    if (start != null && end == null) "已选 $start，请选择另一端" else null
+                                },
+                                validateRange = { if (it.days > 31) "报表日期不能超过 31 天" else null },
+                                allowTextInput = editRange,
+                                supportingText = if (editRange) "可粘贴 2026-12-01 至 2026-12-07，回车确认" else "可跨月选择，最多 31 天"
+                            )
+                            SwitchItem("手动输入区间", editRange, { editRange = it })
+                        }
+                    }
+                }
+                item {
+                    ComponentCard("TimePicker") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TimePicker(
+                                value = taskTime,
+                                onValueChange = { taskTime = it },
+                                title = "定时提醒",
+                                allowTextInput = editTime,
+                                supportingText = if (editTime) "输入 14:30:25，回车确认" else "滚动或拖动选择时、分、秒",
+                                presets = listOf(
+                                    DatePreset("早晨") { LocalTime(8, 0) },
+                                    DatePreset("午间") { LocalTime(12, 30) },
+                                    DatePreset("傍晚") { LocalTime(18, 0) }
+                                )
+                            )
+                            SwitchItem("手动输入时间", editTime, { editTime = it })
+                        }
                     }
                 }
             }

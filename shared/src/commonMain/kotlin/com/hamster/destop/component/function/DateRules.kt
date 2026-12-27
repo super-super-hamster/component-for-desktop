@@ -50,3 +50,9 @@ internal data class DateDraft(val range: DateRange? = null, val anchor: LocalDat
         else -> orderedRange(anchor, day)
     }
 }
+
+/** ISO 周的年份取决于这一周的星期四。更换每周首日后也以该行的星期四为准。 */
+internal fun calendarWeek(rowStart: LocalDate): Pair<Int, Int> {
+    val thursday = rowStart.plus((DayOfWeek.THURSDAY.ordinal - rowStart.dayOfWeek.ordinal + 7) % 7, DateTimeUnit.DAY)
+    return thursday.year to (1 + (thursday.dayOfYear - 1) / 7)
+}

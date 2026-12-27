@@ -364,6 +364,7 @@ internal fun FieldClearButton(
     field: FieldConfig,
     hasValue: Boolean,
     modifier: Modifier = Modifier,
+    reserveSpace: Boolean = true,
     onClear: () -> Unit
 ) {
     val label = stringResource(Res.string.clear_text)
@@ -374,6 +375,7 @@ internal fun FieldClearButton(
         if (clearCount > 0 && duration > 0) kotlinx.coroutines.delay(duration.toLong())
         clearing = false
     }
+    if (!reserveSpace && !hasValue && !clearing) return
     IconButton(
         enabled = field.editable && hasValue,
         modifier = modifier.padding(end = 4.dp).focusProperties { canFocus = false }

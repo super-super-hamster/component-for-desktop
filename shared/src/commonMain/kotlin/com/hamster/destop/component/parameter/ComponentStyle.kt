@@ -19,6 +19,11 @@ data class ComponentStyle(
         else -> shadowColor
     }
     val secondary = if (highContrast) text else if (dark) gray4Light else gray2Dark
+    val adjacentMonthText = when {
+        highContrast -> if (dark) gray2Light else gray2Dark
+        dark -> grayDark
+        else -> grayLight
+    }
     val surface = if (dark) gray6Dark else cardColor
     val panel = if (dark) gray5Dark else cardColor
     val track = if (dark) gray4Dark else gray5Light
@@ -32,6 +37,7 @@ data class ComponentStyle(
         else -> controlAccent
     }
     val focus = if (dark || highContrast) accent else blueLight
+    val confirmButton = if (dark) greenDark else greenLight
     val danger = if (dark) Color(0xFFFFA9A9) else errorLabel
     val errorBorder = if (dark || highContrast) danger else redLight
     val unchecked = if (highContrast) outline else if (dark) gray2Dark else uncheckedControlColor

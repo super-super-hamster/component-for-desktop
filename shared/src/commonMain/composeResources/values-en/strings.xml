@@ -57,4 +57,22 @@
     <string name="date_months">Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec</string>
     <string name="date_weekdays">Mo,Tu,We,Th,Fr,Sa,Su</string>
     <string name="date_year_hint">Type a four-digit year</string>
+    <string name="date_invalid">Enter a valid date</string>
+    <string name="date_incomplete">Enter both the start and end dates</string>
+    <string name="week_number">Wk</string>
+    <string name="week_label">Week %2$d of %1$d</string>
+    <string name="time_hint">Select time</string>
+    <string name="time_open">Open time picker</string>
+    <string name="time_hour">Hour</string>
+    <string name="time_minute">Min</string>
+    <string name="time_second">Sec</string>
+    <string name="time_period">Period</string>
+    <string name="time_am">AM</string>
+    <string name="time_pm">PM</string>
+    <string name="time_now">Now</string>
+    <string name="time_presets">Quick times</string>
+    <string name="time_invalid">Enter a valid time</string>
+    <string name="time_bounds">Time is outside the allowed range</string>
+    <string name="time_step">Time does not match the configured step</string>
+    <string name="time_empty">No time matches the interval within these limits</string>
 </resources>

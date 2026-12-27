@@ -1,13 +1,16 @@
 package com.hamster.destop.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.*
 import kotlin.test.*
@@ -278,11 +281,148 @@ class DatePickerTest {
     }
 
     @Test
+    fun wholeFieldOpensAndOutsideClickRemovesAllBlueOutlines() = runComposeUiTest {
+        var value by mutableStateOf<LocalDate?>(dec(7))
+        setContent {
+            Box(Modifier.fillMaxSize().testTag("outside")) {
+                DatePicker(value, { value = it }, Modifier.testTag("date"),
+                    colors = FieldDefaults.colors(borderColor = Color.Red, focusedBorderColor = Color.Blue))
+            }
+        }
+        val field = onNodeWithTag("date")
+        val button = onNodeWithContentDescription("打开日历")
+        val resting = field.captureToImage().toPixelMap()
+        button.performMouseInput { moveTo(center) }
+        val hovered = field.captureToImage().toPixelMap()
+        for (x in resting.width - 36 until resting.width) for (y in 0 until resting.height) {
+            assertEquals(resting[x, y], hovered[x, y])
+        }
+        for (fraction in listOf(0.02f, 0.55f, 0.91f)) {
+            field.performMouseInput { click(percentOffset(fraction, 0.5f)) }
+            onNode(isPopup()).assertExists()
+            onNodeWithTag("outside").performMouseInput { click(bottomRight) }
+            onNode(isPopup()).assertDoesNotExist()
+            val pixels = field.captureToImage().toPixelMap()
+            assertEquals(Color.Red, pixels[pixels.width / 2, 0])
+            for (x in 0 until pixels.width) for (y in 0 until pixels.height) {
+                val pixel = pixels[x, y]
+                // 日历按钮逐像素恢复原状。异步加载的深蓝色橡皮擦与亮蓝色焦点环分开检查。
+                if (x >= pixels.width - 40) assertEquals(resting[x, y], pixel)
+                assertTrue(pixel.blue - pixel.red < 0.5f, "Residual blue at ($x, $y) after dismissal: $pixel")
+            }
+        }
+        onNodeWithContentDescription("清除内容").performMouseInput { click() }
+        onNodeWithText("请选择日期").assertIsDisplayed()
+        onNode(isPopup()).assertDoesNotExist()
+        assertNull(value)
+        field.performMouseInput { click(percentOffset(0.76f, 0.5f)) }
+        onNode(isPopup()).assertExists()
+    }
+
+    @Test
+    fun hoverFadesDirectlyToTheThemeColor() = runComposeUiTest {
+        val style = ComponentStyle()
+        setContent {
+            CompositionLocalProvider(LocalComponentStyle provides style) {
+                Calendar(
+                    selectedDate = dec(1), onDateSelected = {}, modifier = Modifier.background(style.panel),
+                    calendarConfig = CalendarConfig(highlightToday = false)
+                )
+            }
+        }
+        val day = onNodeWithContentDescription("2026-12-17")
+        fun backgroundRed(): Float {
+            val image = day.captureToImage().toPixelMap()
+            return image[image.width / 2, image.height / 2 - 11].red
+        }
+        mainClock.autoAdvance = false
+        day.performMouseInput { moveTo(center) }
+        repeat(9) {
+            mainClock.advanceTimeByFrame()
+            assertTrue(backgroundRed() >= style.hover.red - 0.01f)
+        }
+        assertEquals(style.hover.red, backgroundRed(), 0.01f)
+        day.performMouseInput { exit() }
+        repeat(9) {
+            mainClock.advanceTimeByFrame()
+            assertTrue(backgroundRed() >= style.hover.red - 0.01f)
+        }
+        assertEquals(style.panel.red, backgroundRed(), 0.01f)
+    }
+
+    @Test
+    fun singleDayMarkersAreShortLinesBelowTheNumber() = runComposeUiTest {
+        val today = localToday()
+        val blocked = LocalDate(today.year, today.month, if (today.day == 17) 18 else 17)
+        val style = ComponentStyle(reduceMotion = true)
+        setContent {
+            CompositionLocalProvider(LocalComponentStyle provides style) {
+                Calendar(selectedDate = null, onDateSelected = {}, modifier = Modifier.background(Color.White),
+                    dateEnabled = { it != blocked })
+            }
+        }
+        for ((date, color) in listOf(today to style.accent, blocked to style.danger)) {
+            val pixels = onNodeWithContentDescription(date.toString()).captureToImage().toPixelMap()
+            val center = pixels.width / 2
+            val line = (pixels.height * 3 / 4 until pixels.height).first { y ->
+                (-4..4).all { pixels[center + it, y] == color }
+            }
+            for (offset in -4..4) assertEquals(Color.White, pixels[center + offset, line - 3])
+        }
+    }
+
+    @Test
+    fun wrappedRangeRoundsBothWeekEdgesAndStaysConnectedInside() = runComposeUiTest {
+        setContent {
+            Calendar(selectedRange = DateRange(dec(3), dec(17)), onRangeSelected = {},
+                modifier = Modifier.background(Color.White),
+                calendarConfig = CalendarConfig(showWeekNumbers = true, highlightToday = false))
+        }
+        // 7 日到 13 日是一整周，首尾均位于区间内部。
+        for (day in listOf(7, 13)) {
+            val pixels = onNodeWithContentDescription(dec(day).toString()).captureToImage().toPixelMap()
+            fun x(inset: Int) = if (day == 7) inset else pixels.width - 1 - inset
+            val middle = pixels.height / 2
+            assertEquals(Color.White, pixels[x(0), middle])
+            assertEquals(Color.White, pixels[x(5), 5])
+            val fill = pixels[x(6), middle]
+            assertTrue(fill.blue > fill.red)
+            assertTrue(pixels[x(1), middle].red < Color.White.red)
+            assertEquals(fill, pixels[x(pixels.width - 1), middle])
+        }
+        // 已选区间和悬停预览的浅色底都应露出起止日期的蓝圈。
+        fun assertBandAroundEndpoints() {
+            for (day in listOf(3, 17)) {
+                val pixels = onNodeWithContentDescription(dec(day).toString()).captureToImage().toPixelMap()
+                val x = pixels.width / 2
+                val band = pixels[x, 3]
+                assertTrue(band.blue > band.red && band.red > pixels[x, 6].red)
+                assertEquals(band, pixels[x, 4])
+                assertEquals(band, pixels[x, pixels.height - 4])
+            }
+        }
+        assertBandAroundEndpoints()
+        onNodeWithContentDescription(dec(3).toString()).performClick()
+        onNodeWithContentDescription(dec(17).toString()).performMouseInput { moveTo(center) }
+        assertBandAroundEndpoints()
+    }
+
+    @Test
     fun showcaseUsesThreeIndependentCalendars() = runComposeUiTest {
         setContent { App() }
         val grid = onNode(hasScrollToIndexAction() and !hasAnyAncestor(hasScrollToIndexAction()))
         grid.performScrollToNode(hasText("DateRangePicker"))
         onNodeWithText("Calendar").performScrollTo().assertIsDisplayed()
+        val today = localToday()
+        fun day(number: Int) = onNodeWithContentDescription(LocalDate(today.year, today.month, number).toString())
+        day(16).performScrollTo().performClick()
+        day(17).performClick()
+        onNodeWithText("这一天已约满，请选择其他日期").assertIsDisplayed()
+        day(16).assertIsSelected()
+        day(17).assertIsNotSelected()
+        day(18).performClick()
+        onNodeWithText("这一天已约满，请选择其他日期").assertDoesNotExist()
+        day(18).assertIsSelected()
         onNodeWithText("请选择日期").performScrollTo().performClick()
         onNode(hasText("今天") and hasAnyAncestor(isPopup())).assertIsDisplayed().performClick()
         onNode(isPopup()).assertDoesNotExist()
