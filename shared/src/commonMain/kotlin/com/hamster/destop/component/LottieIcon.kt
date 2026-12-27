@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.unit.dp
+import com.hamster.destop.component.parameter.componentStyle
 import component.shared.generated.resources.Res
 import component.shared.generated.resources.eraser_line
 import component.shared.generated.resources.eye_close_line
@@ -74,10 +75,14 @@ internal fun LottieIcon(
     icon: LottieIconSpec,
     atEnd: Boolean,
     modifier: Modifier = Modifier.size(20.dp),
-    tint: Color = Color.Unspecified
+    tint: Color = if (componentStyle.dark) componentStyle.text else Color.Unspecified
 ) {
     val composition = rememberIconComposition(icon.fileName) ?: return icon.fallback(modifier, atEnd)
     val targetProgress = if (atEnd) icon.endProgress else 0f
+    if (componentStyle.reduceMotion) {
+        LottieImage(composition, { targetProgress }, modifier, tint)
+        return
+    }
     val progress = remember(composition) { Animatable(targetProgress) }
     LaunchedEffect(composition, targetProgress) {
         val distance = abs(targetProgress - progress.value)
@@ -94,9 +99,13 @@ internal fun LottieIcon(
     icon: LottieIconSpec,
     playCount: Int,
     modifier: Modifier = Modifier.size(20.dp),
-    tint: Color = Color.Unspecified
+    tint: Color = if (componentStyle.dark) componentStyle.text else Color.Unspecified
 ) {
     val composition = rememberIconComposition(icon.fileName) ?: return icon.fallback(modifier, false)
+    if (componentStyle.reduceMotion) {
+        LottieImage(composition, { 0f }, modifier, tint)
+        return
+    }
     val progress = remember(composition) { Animatable(0f) }
     LaunchedEffect(composition, playCount) {
         if (playCount == 0) return@LaunchedEffect
@@ -113,10 +122,19 @@ internal fun CheckIcon(
     composition: LottieComposition? = rememberCheckComposition(),
     visible: Boolean,
     modifier: Modifier = Modifier,
-    tint: Color = Color.Unspecified,
+    tint: Color = if (componentStyle.dark) componentStyle.text else Color.Unspecified,
     durationMillis: Int = 300
 ) {
     val progress = remember { Animatable(if (visible) 1f else 0f) }
+    if (componentStyle.reduceMotion) {
+        Box(modifier, contentAlignment = Alignment.Center) {
+            if (visible) {
+                if (composition == null) Text("✓", color = tint)
+                else LottieImage(composition, { 1f }, Modifier.fillMaxSize(), tint)
+            }
+        }
+        return
+    }
     val opacity by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(if (visible) 0 else 100),

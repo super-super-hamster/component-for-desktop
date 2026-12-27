@@ -15,19 +15,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.parameter.ComponentOpacity
-import com.hamster.destop.component.parameter.hoverBackgroundColor
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
 
 internal val popupItemMinHeight = 40.dp
 internal val popupItemPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
 
+@Composable
 internal fun Modifier.popupItem(
     enabled: Boolean,
     highlighted: Boolean,
     disabledAlpha: Float = ComponentOpacity.DisabledOption
 ) = fillMaxWidth()
     .clip(squircleShapeSmall)
-    .background(if (enabled && highlighted) hoverBackgroundColor else Color.Transparent)
+    .background(if (enabled && highlighted) componentStyle.hover else Color.Transparent)
     .alpha(if (enabled) 1f else disabledAlpha)
 
 @Composable

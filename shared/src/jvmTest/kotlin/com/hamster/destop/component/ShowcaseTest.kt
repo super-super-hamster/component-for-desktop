@@ -1,7 +1,7 @@
 package com.hamster.destop.component
 
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -25,11 +25,34 @@ class ShowcaseTest {
     }
 
     @Test
+    fun appearanceCanChangeWithoutClosingThePopover() = runComposeUiTest {
+        setContent { App() }
+        val trigger = onNodeWithText("外观设置")
+        trigger.performClick()
+        val dark = onNodeWithText("深色模式")
+        dark.performClick()
+        onNodeWithText("减少动态效果").performClick().assertIsOn()
+        onNodeWithText("增强对比度").performClick().assertIsOn()
+        onNodeWithText("减少透明效果").performClick().assertIsOn()
+        dark.performKeyInput { pressKey(Key.Escape) }
+        dark.assertDoesNotExist()
+        trigger.performClick()
+        onNodeWithText("减少动态效果").assertIsOn()
+    }
+
+    @Test
     fun popoverAndShortcutExamplesAreInteractive() = runComposeUiTest {
         setContent { App() }
         onNode(showcaseGrid).performScrollToNode(hasText("Popover"))
         val anchor = onNodeWithText("显示选项").performScrollTo()
         anchor.performClick()
+        onNode(hasSetTextAction() and hasAnyAncestor(isPopup())).performTextInput("*.kt")
+        onNodeWithText("*.kt").performKeyInput { pressKey(Key.Escape) }
+        // 第一次 Esc 退出输入，第二次再收起外层面板。
+        onNodeWithText("*.kt").assertIsNotFocused().performKeyInput { pressKey(Key.Escape) }
+        onNodeWithText("*.kt").assertDoesNotExist()
+        anchor.performClick()
+        onNodeWithText("*.kt").assertIsDisplayed()
         onNodeWithText("显示隐藏文件").performClick().assertIsOn()
         onNodeWithText("完成").performClick()
         onNodeWithText("显示隐藏文件").assertDoesNotExist()
@@ -45,9 +68,9 @@ class ShowcaseTest {
         onNodeWithText("全部").assertIsSelected()
         onNodeWithText("进行中").performMouseInput { click() }
         onNodeWithText("主页").assertIsSelected()
-        onNodeWithText("快速搜索").performMouseInput { click() }
+        onNodeWithText("搜索").performMouseInput { click() }
         onNodeWithText("进行中").assertIsSelected()
-        onNodeWithText("快速搜索").assertIsSelected()
+        onNodeWithText("搜索").assertIsSelected()
     }
 
     @Test
@@ -59,9 +82,10 @@ class ShowcaseTest {
         onNodeWithText("清空").performMouseInput { click() }
         onNodeWithText("当前 0 项").assertIsDisplayed()
         target.performMouseInput { rightClick() }
-        onNodeWithText("减少一项").assertIsNotEnabled()
+        onNodeWithText("减少一项").assertDoesNotExist()
         onNodeWithText("恢复默认").performClick()
         onNodeWithText("当前 3 项").assertIsDisplayed()
+        onNodeWithText("演示多级菜单").performClick()
         target.performMouseInput { rightClick() }
         onNodeWithText("设置数量").performClick()
         onNodeWithText("更多数量").performClick()

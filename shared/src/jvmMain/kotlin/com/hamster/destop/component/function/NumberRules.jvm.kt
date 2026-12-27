@@ -1,5 +1,6 @@
 package com.hamster.destop.component.function
 
+import component.shared.generated.resources.*
 import java.math.BigDecimal
 
 private val integerPattern = Regex("[+-]?[0-9]+")
@@ -15,8 +16,8 @@ internal actual fun integerRules(range: IntRange?, step: Int): NumberRules<Int> 
         override fun evaluate(text: String, direction: Int): NumberResult<Int> {
             val raw = text.trim()
             val n = raw.takeIf(integerPattern::matches)?.toIntOrNull()
-                ?: return NumberResult(error = "请输入有效整数")
-            if (n !in min..max) return NumberResult(error = "请输入 $min 到 $max 之间的整数")
+                ?: return NumberResult(error = NumberError(Res.string.invalid_integer))
+            if (n !in min..max) return NumberResult(error = NumberError(Res.string.integer_range, min.toString(), max.toString()))
             val next = n.toLong() + direction * step.toLong()
             return NumberResult(next.coerceIn(min.toLong(), max.toLong()).toInt())
         }
@@ -47,11 +48,11 @@ internal actual fun decimalRules(
 
         override fun evaluate(text: String, direction: Int): NumberResult<Double> {
             val raw = text.trim()
-            if (!decimalPattern.matches(raw)) return NumberResult(error = "请输入有效数字")
+            if (!decimalPattern.matches(raw)) return NumberResult(error = NumberError(Res.string.invalid_decimal))
             val n = BigDecimal(raw)
-            if (n.scale() > decimalPlaces) return NumberResult(error = "最多保留 $decimalPlaces 位小数")
+            if (n.scale() > decimalPlaces) return NumberResult(error = NumberError(Res.string.decimal_places, decimalPlaces))
             if (min != null && max != null && (n < min || n > max)) {
-                return NumberResult(error = "请输入 ${display(min)} 到 ${display(max)} 之间的数")
+                return NumberResult(error = NumberError(Res.string.decimal_range, display(min), display(max)))
             }
             var next = when (direction) {
                 1 -> n + delta
@@ -61,7 +62,7 @@ internal actual fun decimalRules(
             if (min != null && max != null) next = next.coerceIn(min, max)
             val result = next.toDouble()
             if (!result.isFinite() || BigDecimal.valueOf(result).compareTo(next) != 0) {
-                return NumberResult(error = "数值超出可表示的精度")
+                return NumberResult(error = NumberError(Res.string.invalid_precision))
             }
             return NumberResult(result)
         }

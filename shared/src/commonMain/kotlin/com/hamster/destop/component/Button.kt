@@ -7,20 +7,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.PopupConfig
 import com.hamster.destop.component.parameter.PopupSize
-import com.hamster.destop.component.parameter.gray4Light
-import com.hamster.destop.component.parameter.hoverBackgroundColor
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShape
 import com.hamster.destop.component.parameter.squircleShapeSmall
 
@@ -30,16 +32,18 @@ fun IconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     backgroundColor: Color = Color.Transparent,
-    hoverColor: Color = hoverBackgroundColor,
+    hoverColor: Color = componentStyle.hover,
     size: Dp = 36.dp,
     iconSize: Dp = 20.dp,
     contentDescription: String? = null,
     shape: Shape = squircleShapeSmall,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    tint: Color = Color.Unspecified
 ) {
     IconButton(onClick, modifier, backgroundColor, hoverColor, size, shape, enabled) {
         Image(
             painter = icon,
+            colorFilter = if (tint == Color.Unspecified) null else androidx.compose.ui.graphics.ColorFilter.tint(tint),
             contentDescription = contentDescription,
             modifier = Modifier.size(iconSize)
         )
@@ -51,7 +55,7 @@ internal fun IconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     backgroundColor: Color = Color.Transparent,
-    hoverColor: Color = hoverBackgroundColor,
+    hoverColor: Color = componentStyle.hover,
     size: Dp = 36.dp,
     shape: Shape = squircleShapeSmall,
     enabled: Boolean = true,
@@ -73,25 +77,40 @@ internal fun IconButton(
 fun Button(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    backgroundColor: Color = hoverBackgroundColor,
-    hoverColor: Color = gray4Light,
+    backgroundColor: Color = Color.Unspecified,
+    hoverColor: Color = Color.Unspecified,
     shape: Shape = squircleShapeSmall,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
     enabled: Boolean = true,
+    prominent: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val style = componentStyle
+    val fill = if (backgroundColor != Color.Unspecified) backgroundColor else if (prominent) style.accent else style.hover
+    val foreground = when {
+        fill.alpha < 1f -> LocalContentColor.current
+        fill == style.hover -> style.text
+        fill.luminance() < 0.18f -> Color.White
+        else -> Color.Black
+    }
+    val hover = when {
+        hoverColor != Color.Unspecified -> hoverColor
+        prominent -> androidx.compose.ui.graphics.lerp(fill, foreground, 0.08f)
+        else -> style.pressed
+    }
 
     Box(
         modifier = modifier
             .controlOpacity(enabled)
             .clip(shape)
-            .hoverBackground(interactionSource, enabled, background = backgroundColor, hover = hoverColor)
+            .hoverBackground(interactionSource, enabled, background = fill, hover = hover)
+            .controlFeedback(interactionSource, enabled, shape, focusColor = if (prominent || fill == style.accent) foreground else style.accent)
             .noRippleClickable(enabled, interactionSource, onClick = onClick)
             .padding(contentPadding),
         contentAlignment = Alignment.Center
     ) {
-        content()
+        CompositionLocalProvider(LocalContentColor provides foreground) { content() }
     }
 }
 
@@ -160,11 +179,25 @@ private fun <T : Any> SelectButtonImpl(
     panel: PopupConfig,
     content: @Composable () -> Unit
 ) {
-    var expanded by remember(options.isEmpty()) { mutableStateOf(false) }
-    val navigation = rememberPopupNavigation(options, selection.key, optionEnabled, expanded)
+    val active = options.any(optionEnabled)
+    var expanded by remember(active) { mutableStateOf(false) }
+    val navigation = rememberPopupNavigation(options, selection.key, optionEnabled)
+    fun open() {
+        if (!active) return
+        navigation.highlight(options.firstOrNull { optionEnabled(it) && selection.selected(it) })
+        expanded = true
+    }
     Box(modifier, propagateMinConstraints = true) {
         Button(
-            onClick = { expanded = !expanded && options.isNotEmpty() },
+            enabled = active,
+            modifier = Modifier.onPreviewKeyEvent {
+                if (active && it.type == KeyEventType.KeyDown && it.key == Key.DirectionDown) {
+                    open()
+                    if (navigation.current == null) navigation.move(Key.DirectionDown)
+                    true
+                } else false
+            },
+            onClick = { if (expanded) expanded = false else open() },
             shape = shape,
             content = content
         )

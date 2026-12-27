@@ -17,8 +17,8 @@ import kotlin.test.*
 @OptIn(ExperimentalTestApi::class)
 class InputOTPTest {
     private val gray = gray5Light
-    private val blue = blueLight
-    private val red = redLight
+    private val blue = controlAccent
+    private val red = errorLabel
 
     private fun SemanticsNodeInteraction.assertBorders(colors: List<Color>) {
         val pixels = captureToImage().toPixelMap()

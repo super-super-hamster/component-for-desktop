@@ -1,6 +1,9 @@
 package com.hamster.destop.component.function
 
-internal data class NumberResult<T>(val value: T? = null, val error: String? = null)
+import org.jetbrains.compose.resources.StringResource
+
+internal class NumberError(val message: StringResource, vararg val arguments: Any)
+internal data class NumberResult<T>(val value: T? = null, val error: NumberError? = null)
 
 internal interface NumberRules<T> {
     fun format(value: T): String

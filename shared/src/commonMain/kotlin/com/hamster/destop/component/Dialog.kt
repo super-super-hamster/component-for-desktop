@@ -33,12 +33,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog as ComposeDialog
 import androidx.compose.ui.window.DialogProperties
-import com.hamster.destop.component.parameter.blueLight
-import com.hamster.destop.component.parameter.cardColor
-import com.hamster.destop.component.parameter.gray3Light
-import com.hamster.destop.component.parameter.gray5Light
-import com.hamster.destop.component.parameter.shadowColor
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShape
+import component.shared.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 private val LocalDialogCount = staticCompositionLocalOf<MutableIntState?> { null }
 
@@ -49,11 +47,13 @@ fun DialogHost(
     dimAmount: Float = 0f,
     content: @Composable () -> Unit
 ) {
+    val style = componentStyle
+    val useBlur = blurRadius > 0 && !style.reduceTransparency
     val count = remember { mutableIntStateOf(0) }
     val visible = count.intValue > 0
     val animatedRadius by animateDpAsState(
-        targetValue = if (visible) blurRadius.dp else 0.dp,
-        animationSpec = tween(100),
+        targetValue = if (visible && useBlur) blurRadius.dp else 0.dp,
+        animationSpec = tween(style.duration(100)),
         label = "DialogBlur"
     )
 
@@ -62,7 +62,7 @@ fun DialogHost(
             BlurEffect(
                 blurRadius = animatedRadius,
                 blurDimAmount = dimAmount,
-                fallbackDimAmount = if (visible) dimAmount else 0f,
+                fallbackDimAmount = if (visible && !useBlur) maxOf(dimAmount, 0.22f) else 0f,
                 content = content
             )
         }
@@ -108,8 +108,8 @@ fun Dialog(
         Card(
             modifier = modifier,
             shape = squircleShape,
-            border = BorderStroke(2.dp, gray3Light),
-            colors = CardDefaults.cardColors(containerColor = cardColor),
+            border = BorderStroke(1.dp, componentStyle.divider),
+            colors = CardDefaults.cardColors(containerColor = componentStyle.panel, contentColor = componentStyle.text),
             elevation = CardDefaults.cardElevation(defaultElevation = 16.dp)
         ) {
             if (!title.isNullOrBlank()) {
@@ -119,7 +119,7 @@ fun Dialog(
                         .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 12.dp)
                         .semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
-                    color = shadowColor,
+                    color = componentStyle.text,
                     textAlign = TextAlign.Center
                 )
             }
@@ -134,17 +134,19 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
-    confirmText: String = "确认",
-    cancelText: String = "取消",
-    confirmButtonColor: Color = blueLight,
-    cancelButtonColor: Color = gray5Light,
+    confirmText: String = stringResource(Res.string.confirm),
+    cancelText: String = stringResource(Res.string.cancel),
+    confirmButtonColor: Color = componentStyle.accent,
+    cancelButtonColor: Color = componentStyle.track,
     onDismissRequest: () -> Unit = { visible.value = false },
     onCancel: () -> Unit = onDismissRequest,
+    confirmEnabled: Boolean = true,
+    submitting: Boolean = false,
     content: @Composable () -> Unit = {}
 ) {
     ConfirmDialog(
         visible.value, onDismissRequest, onConfirm, modifier, title,
-        confirmText, cancelText, confirmButtonColor, cancelButtonColor, onCancel, content
+        confirmText, cancelText, confirmButtonColor, cancelButtonColor, onCancel, confirmEnabled, submitting, content
     )
 }
 
@@ -156,11 +158,13 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
-    confirmText: String = "确认",
-    cancelText: String = "取消",
-    confirmButtonColor: Color = blueLight,
-    cancelButtonColor: Color = gray5Light,
+    confirmText: String = stringResource(Res.string.confirm),
+    cancelText: String = stringResource(Res.string.cancel),
+    confirmButtonColor: Color = componentStyle.accent,
+    cancelButtonColor: Color = componentStyle.track,
     onCancel: () -> Unit = onDismissRequest,
+    confirmEnabled: Boolean = true,
+    submitting: Boolean = false,
     content: @Composable () -> Unit = {}
 ) {
     Dialog(visible, onDismissRequest, modifier.width(320.dp), title) {
@@ -174,17 +178,18 @@ fun ConfirmDialog(
             Column(Modifier.fillMaxWidth().weight(1f, fill = false)) { content() }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Absolute.spacedBy(12.dp)) {
                 DialogButton(cancelText, cancelButtonColor, onCancel)
-                DialogButton(confirmText, confirmButtonColor, onConfirm)
+                DialogButton(confirmText, confirmButtonColor, onConfirm, confirmEnabled && !submitting)
             }
         }
     }
 }
 
 @Composable
-private fun RowScope.DialogButton(text: String, color: Color, onClick: () -> Unit) {
+private fun RowScope.DialogButton(text: String, color: Color, onClick: () -> Unit, enabled: Boolean = true) {
     val foreground = if (color.luminance() < 0.18f) Color.White else Color.Black
     Button(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.weight(1f).heightIn(min = 40.dp),
         backgroundColor = color,
         hoverColor = lerp(color, foreground, 0.08f)
@@ -201,16 +206,22 @@ fun InputDialog(
     title: String? = null,
     initialValue: String = "",
     hint: String = "",
-    confirmText: String = "确认",
-    cancelText: String = "取消",
-    confirmButtonColor: Color = blueLight,
-    cancelButtonColor: Color = gray5Light,
+    confirmText: String = stringResource(Res.string.confirm),
+    cancelText: String = stringResource(Res.string.cancel),
+    confirmButtonColor: Color = componentStyle.accent,
+    cancelButtonColor: Color = componentStyle.track,
     onDismissRequest: () -> Unit = { visible.value = false },
+    confirmEnabled: Boolean = true,
+    submitting: Boolean = false,
+    validate: (String) -> String? = { null },
+    errorText: String? = null,
+    submitOnEnter: Boolean = true,
     onCancel: () -> Unit = onDismissRequest
 ) {
     InputDialog(
         visible.value, onDismissRequest, onConfirm, modifier, title, initialValue, hint,
-        confirmText, cancelText, confirmButtonColor, cancelButtonColor, onCancel
+        confirmText, cancelText, confirmButtonColor, cancelButtonColor,
+        confirmEnabled, submitting, validate, errorText, submitOnEnter, onCancel
     )
 }
 
@@ -224,17 +235,31 @@ fun InputDialog(
     title: String? = null,
     initialValue: String = "",
     hint: String = "",
-    confirmText: String = "确认",
-    cancelText: String = "取消",
-    confirmButtonColor: Color = blueLight,
-    cancelButtonColor: Color = gray5Light,
+    confirmText: String = stringResource(Res.string.confirm),
+    cancelText: String = stringResource(Res.string.cancel),
+    confirmButtonColor: Color = componentStyle.accent,
+    cancelButtonColor: Color = componentStyle.track,
+    confirmEnabled: Boolean = true,
+    submitting: Boolean = false,
+    validate: (String) -> String? = { null },
+    errorText: String? = null,
+    submitOnEnter: Boolean = true,
     onCancel: () -> Unit = onDismissRequest
 ) {
     if (!visible) return
     var value by remember { mutableStateOf(initialValue) }
+    var warning by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    fun submit(text: String) {
+        if (!confirmEnabled || submitting) return
+        warning = validate(text)?.takeIf { it.isNotBlank() }
+        if (warning == null) onConfirm(text) else focus.requestFocus()
+    }
     ConfirmDialog(
         onDismissRequest = onDismissRequest,
-        onConfirm = { onConfirm(value) },
+        onConfirm = { submit(value) },
+        confirmEnabled = confirmEnabled,
+        submitting = submitting,
         modifier = modifier,
         title = title,
         confirmText = confirmText,
@@ -243,15 +268,16 @@ fun InputDialog(
         cancelButtonColor = cancelButtonColor,
         onCancel = onCancel
     ) {
-        val focus = remember { FocusRequester() }
         Input(
             value = value,
-            onValueChange = { value = it },
+            onValueChange = { value = it; warning = null },
+            readOnly = submitting,
+            errorText = warning ?: errorText,
             modifier = Modifier.fillMaxWidth().focusRequester(focus),
             hint = hint,
-            onSubmit = onConfirm
+            onSubmit = if (submitOnEnter) ::submit else null
         )
-        LaunchedEffect(Unit) { focus.requestFocus() }
+        LaunchedEffect(errorText, submitting) { if (!submitting) focus.requestFocus() }
     }
 }
 

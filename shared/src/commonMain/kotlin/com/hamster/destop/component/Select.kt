@@ -35,10 +35,9 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.*
-import component.shared.generated.resources.Res
-import component.shared.generated.resources.add_line
-import component.shared.generated.resources.minimize_line
+import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun <T : Any> Select(
@@ -54,8 +53,8 @@ fun <T : Any> Select(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
-    hint: String = "请选择",
+    colors: FieldColors = componentStyle.fields(),
+    hint: String = stringResource(Res.string.select_hint),
     optionLabel: (T) -> String = { it.toString() },
     optionKey: (T) -> Any = { it },
     optionEnabled: (T) -> Boolean = { true },
@@ -89,8 +88,8 @@ fun <T : Any> Select(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
-    hint: String = "请选择",
+    colors: FieldColors = componentStyle.fields(),
+    hint: String = stringResource(Res.string.select_hint),
     optionLabel: (T) -> String = { it.toString() },
     optionKey: (T) -> Any = { it },
     optionEnabled: (T) -> Boolean = { true },
@@ -125,7 +124,7 @@ private fun <T : Any> SelectField(
     selected: List<T>,
     display: (@Composable () -> Unit)?
 ) {
-    val active = field.editable && options.isNotEmpty()
+    val active = field.editable && options.any(enabled)
     var expanded by remember(active) { mutableStateOf(false) }
     val navigation = rememberPopupNavigation(options, selection.key, enabled, active)
     fun open() {
@@ -203,7 +202,7 @@ fun NumberSelect(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
+    colors: FieldColors = componentStyle.fields(),
     range: IntRange? = null,
     step: Int = 1
 ) {
@@ -227,7 +226,7 @@ fun NumberSelect(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
+    colors: FieldColors = componentStyle.fields(),
     range: ClosedFloatingPointRange<Double>? = null,
     step: Double = 0.1,
     decimalPlaces: Int = 2
@@ -250,7 +249,7 @@ private fun <T : Number> NumberEditor(
     val formatted = rules.format(value)
     val current = rules.evaluate(formatted)
     var editor by remember(value, rules, field.editable) { mutableStateOf<TextFieldState?>(null) }
-    var warning by remember(value, rules, field.editable) { mutableStateOf<String?>(null) }
+    var warning by remember(value, rules, field.editable) { mutableStateOf<NumberError?>(null) }
     val inputFocus = remember { FocusRequester() }
     val displayFocus = remember { FocusRequester() }
     var restoreFocus by remember { mutableStateOf(false) }
@@ -288,7 +287,7 @@ private fun <T : Number> NumberEditor(
     val draft = editor
     val error = warning ?: if (draft == null) current.error else null
     FieldFrame(
-        field, modifier, interactionActive = draft != null, restoringFocus = restoreFocus, localError = error,
+        field, modifier, interactionActive = draft != null, restoringFocus = restoreFocus, localError = error?.let { stringResource(it.message, *it.arguments) },
         onFocusChange = { focused ->
             if (!focused && editor != null && editorFocused) finish(leaving = true)
         }
@@ -300,7 +299,7 @@ private fun <T : Number> NumberEditor(
                     (current.error == null && rules.evaluate(formatted, direction).value != value))
                 FieldActionButton(
                     field = field,
-                    description = if (direction > 0) "增加" else "减少",
+                    description = stringResource(if (direction > 0) Res.string.increase else Res.string.decrease),
                     enabled = canStep,
                     disabledAlpha = if (field.editable) ComponentOpacity.DisabledStep else 1f,
                     onClick = { finish(direction) },
@@ -309,6 +308,7 @@ private fun <T : Number> NumberEditor(
                     Image(
                         painter = painterResource(if (direction > 0) Res.drawable.add_line else Res.drawable.minimize_line),
                         contentDescription = null,
+                        colorFilter = componentStyle.iconFilter,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -317,28 +317,34 @@ private fun <T : Number> NumberEditor(
             FieldDivider(field)
             val center = Modifier.weight(1f).heightIn(min = field.size.height)
             if (draft == null) {
-                Box(
-                    center.focusRequester(displayFocus)
-                        .onPreviewKeyEvent {
-                            if (it.type == KeyEventType.KeyDown && it.key == Key.F2 && field.editable) {
-                                start()
+                Tooltip(stringResource(Res.string.number_hint), modifier = center, enabled = field.editable) {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = field.size.height).focusRequester(displayFocus)
+                            .onPreviewKeyEvent {
+                                if (it.type != KeyEventType.KeyDown || !field.editable) return@onPreviewKeyEvent false
+                                when (it.key) {
+                                    Key.F2 -> start()
+                                    Key.DirectionUp -> finish(1)
+                                    Key.DirectionDown -> finish(-1)
+                                    else -> return@onPreviewKeyEvent false
+                                }
                                 true
-                            } else false
+                            }
+                            .focusable(enabled = field.enabled)
+                            .pointerInput(field.editable, formatted) {
+                                if (field.editable) detectTapGestures(
+                                    onTap = { displayFocus.requestFocus() },
+                                    onDoubleTap = { start() }
+                                )
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val scroll = Modifier.horizontalScroll(rememberScrollState(), enabled = field.enabled)
+                        if (field.readOnly && field.enabled) {
+                            SelectionContainer { Text(formatted, modifier = scroll, maxLines = 1) }
+                        } else {
+                            Text(formatted, modifier = scroll, maxLines = 1)
                         }
-                        .focusable(enabled = field.enabled)
-                        .pointerInput(field.editable, formatted) {
-                            if (field.editable) detectTapGestures(
-                                onTap = { displayFocus.requestFocus() },
-                                onDoubleTap = { start() }
-                            )
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    val scroll = Modifier.horizontalScroll(rememberScrollState(), enabled = field.enabled)
-                    if (field.readOnly && field.enabled) {
-                        SelectionContainer { Text(formatted, modifier = scroll, maxLines = 1) }
-                    } else {
-                        Text(formatted, modifier = scroll, maxLines = 1)
                     }
                 }
             } else {

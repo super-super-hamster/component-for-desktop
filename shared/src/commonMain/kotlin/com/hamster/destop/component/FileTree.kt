@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -20,23 +21,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.*
-import component.shared.generated.resources.Res
-import component.shared.generated.resources.file_line
-import component.shared.generated.resources.folder_line
-import component.shared.generated.resources.folder_open_line
+import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 /** [id] 在整棵树中唯一。children 为 null 表示文件，空列表表示空文件夹。 */
 data class FileTreeNode(
@@ -86,6 +89,14 @@ class FileTreeState internal constructor(initialExpandedIds: Set<String>, initia
 
     fun expandAll() {
         index?.let { expandedIds = it.folders.toSet() }
+    }
+
+    fun expandSubtree(id: String) {
+        index?.let { expandedIds += it.branch(id) }
+    }
+
+    fun collapseSubtree(id: String) {
+        index?.let { expandedIds -= it.branch(id) }
     }
 
     fun collapseAll() {
@@ -143,6 +154,11 @@ fun FileTree(
     val expanded = state.expandedIds
     val rows = remember(index, expanded) { index.visible(expanded) }
     val focus = remember { FocusRequester() }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val palette = componentStyle
+    var focused by remember { mutableStateOf(false) }
+    val current = index.visibleId(state.selectedId, expanded)
+    var openMenu by remember(current, state) { mutableStateOf<String?>(null) }
     val style = FileTreeStyle(indent, rowHeight, iconSize, shape, showTooltip)
     val target = state.scrollTarget
     if (target != null) {
@@ -164,7 +180,17 @@ fun FileTree(
 
     LazyColumn(
         modifier = modifier.focusRequester(focus)
-            .onKeyEvent { state.handleTreeKey(it, rows, ::toggle, onDoubleClick) }
+            .onFocusChanged { focused = it.isFocused }
+            .then(if (focused && current == null) Modifier.border(2.dp, palette.accent, shape) else Modifier)
+            .onKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown && event.isShiftPressed && event.key == Key.F10 &&
+                    current != null && menuItems != null
+                ) {
+                    state.scrollTarget = current
+                    openMenu = current
+                    true
+                } else state.handleTreeKey(event, rows, current, rtl, ::toggle, onDoubleClick)
+            }
             .focusable(),
         state = state.listState
     ) {
@@ -172,18 +198,25 @@ fun FileTree(
             val node = entry.node
             val isExpanded = node.id in expanded
             val menu = if (node.enabled) menuItems?.invoke(node) else null
-            val animation = Modifier.animateItem(
+            val animation = if (palette.reduceMotion) Modifier else Modifier.animateItem(
                 fadeInSpec = tween(150), placementSpec = tween(180), fadeOutSpec = tween(120)
             )
             @Composable
             fun ItemContent(modifier: Modifier) {
                 FileTreeRow(
-                    entry, isExpanded, state.selectedId == node.id,
+                    entry, isExpanded, state.selectedId == node.id, focused && node.id == current,
                     modifier, style,
                     iconContent, trailingContent,
                     onToggle = {
                         focus.requestFocus()
                         toggle(node)
+                    },
+                    onSubtree = {
+                        focus.requestFocus()
+                        val before = state.expandedIds
+                        if (isExpanded) state.collapseSubtree(node.id) else state.expandSubtree(node.id)
+                        val changed = if (isExpanded) before - state.expandedIds else state.expandedIds - before
+                        changed.forEach { id -> index[id]?.let { onExpandedChange(it.node, !isExpanded) } }
                     },
                     onSelect = { select(node) },
                     onClick = {
@@ -193,8 +226,13 @@ fun FileTree(
                     onOpen = { onDoubleClick(node) }
                 )
             }
-            if (menu.isNullOrEmpty()) ItemContent(animation)
-            else Menu(menu, animation.focusProperties { canFocus = false }) { ItemContent(Modifier) }
+            if (menu.isNullOrEmpty()) {
+                if (openMenu == node.id) SideEffect { openMenu = null }
+                ItemContent(animation)
+            } else ContextMenu(
+                menu, animation.focusProperties { canFocus = false },
+                keyboardOpen = openMenu == node.id && target == null, onOpened = { openMenu = null }
+            ) { ItemContent(Modifier) }
         }
     }
 }
@@ -207,16 +245,19 @@ private data class FileTreeStyle(
     val showTooltip: Boolean
 )
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 private fun FileTreeRow(
     entry: TreeEntry,
     expanded: Boolean,
     selected: Boolean,
+    current: Boolean,
     modifier: Modifier,
     style: FileTreeStyle,
     iconContent: (@Composable (FileTreeNode, Boolean) -> Unit)?,
     trailingContent: (@Composable (FileTreeNode) -> Unit)?,
     onToggle: () -> Unit,
+    onSubtree: () -> Unit,
     onSelect: () -> Unit,
     onClick: () -> Unit,
     onOpen: () -> Unit
@@ -224,6 +265,7 @@ private fun FileTreeRow(
     val node = entry.node
     val interactions = remember { MutableInteractionSource() }
     val file = node.children == null
+    val expansion = stringResource(if (expanded) Res.string.expanded else Res.string.collapsed)
     // 文件的单击回调要等待双击判定，先在抬起时选中，避免等待和快速换行引起的选中回跳。
     if (file && node.enabled) {
         val select by rememberUpdatedState(onSelect)
@@ -231,16 +273,19 @@ private fun FileTreeRow(
             interactions.interactions.collect { if (it is PressInteraction.Release) select() }
         }
     }
+    val palette = componentStyle
     val hovered = interactions.isHighlighted(node.enabled)
     val background by animateColorAsState(
         when {
-            selected -> blueLight.copy(alpha = if (hovered) 0.21f else 0.15f)
-            hovered -> hoverBackgroundColor.copy(alpha = 0.6f)
+            current -> palette.accent.copy(alpha = 0.22f)
+            selected -> palette.accent.copy(alpha = if (hovered) 0.21f else 0.15f)
+            hovered -> palette.hover.copy(alpha = 0.6f)
             else -> Color.Transparent
-        }, tween(150), label = "FileTreeRow"
+        }, tween(palette.duration(150)), label = "FileTreeRow"
     )
     Row(
-        modifier.fillMaxWidth().height(style.rowHeight).clip(style.shape).background(background)
+        modifier.fillMaxWidth().heightIn(min = style.rowHeight).clip(style.shape).background(background)
+            .then(if (current) Modifier.border(2.dp, palette.accent, style.shape) else Modifier)
             .controlOpacity(node.enabled)
             .semantics {
                 this.selected = selected
@@ -248,7 +293,7 @@ private fun FileTreeRow(
                     this.onClick { onSelect(); onClick(); true }
                 }
                 if (node.enabled && entry.expandable) {
-                    stateDescription = if (expanded) "已展开" else "已折叠"
+                    stateDescription = expansion
                     if (expanded) collapse { onToggle(); true } else expand { onToggle(); true }
                 }
             }
@@ -261,32 +306,45 @@ private fun FileTreeRow(
                     onClick()
                 }
             )
-            .padding(start = style.indent * entry.depth, end = 6.dp),
+            .padding(end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val arrow = Modifier.width(24.dp).fillMaxHeight()
-        if (entry.expandable) {
-            Box(
-                arrow.focusProperties { canFocus = false }
-                    .semantics { contentDescription = if (expanded) "折叠 ${node.name}" else "展开 ${node.name}" }
-                    .noRippleClickable(node.enabled, onClick = onToggle),
-                contentAlignment = Alignment.Center
-            ) {
-                LottieIcon(LottieIcons.FoldArrow, expanded, Modifier.size(16.dp), gray2Dark)
+        // 为名称、箭头和文件图标保留空间，深目录先压缩缩进。
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val indent = minOf(style.indent * entry.depth, (maxWidth - style.iconSize - 112.dp).coerceAtLeast(0.dp))
+            Row(Modifier.fillMaxWidth().padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
+                val arrow = Modifier.width(24.dp).height(style.rowHeight)
+                if (entry.expandable) {
+                    val label = stringResource(if (expanded) Res.string.collapse_node else Res.string.expand_node, node.name)
+                    var subtree by remember { mutableStateOf(false) }
+                    Box(
+                        arrow.onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) {
+                            subtree = it.keyboardModifiers.isAltPressed
+                        }.focusProperties { canFocus = false }
+                            .semantics { contentDescription = label }
+                            .noRippleClickable(node.enabled) {
+                                if (subtree) onSubtree() else onToggle()
+                                subtree = false
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        LottieIcon(LottieIcons.FoldArrow, expanded, Modifier.size(16.dp).mirrorForRtl(), palette.secondary)
+                    }
+                } else Spacer(arrow)
+                Box(Modifier.size(style.iconSize), contentAlignment = Alignment.Center) {
+                    if (iconContent != null) iconContent(node, expanded)
+                    else FileTreeIcon(node, expanded)
+                }
+                Spacer(Modifier.width(6.dp))
+                var truncated by remember(node.name) { mutableStateOf(false) }
+                Tooltip(node.name, modifier = Modifier.weight(1f), enabled = style.showTooltip && truncated && node.enabled) {
+                    Text(
+                        node.name, color = palette.text, fontSize = 14.sp,
+                        maxLines = 1, overflow = if (file) TextOverflow.MiddleEllipsis else TextOverflow.Ellipsis,
+                        onTextLayout = { truncated = it.hasVisualOverflow }
+                    )
+                }
             }
-        } else Spacer(arrow)
-        Box(Modifier.size(style.iconSize), contentAlignment = Alignment.Center) {
-            if (iconContent != null) iconContent(node, expanded)
-            else FileTreeIcon(node, expanded)
-        }
-        Spacer(Modifier.width(6.dp))
-        var truncated by remember(node.name) { mutableStateOf(false) }
-        Tooltip(node.name, modifier = Modifier.weight(1f), enabled = style.showTooltip && truncated && node.enabled) {
-            Text(
-                node.name, color = shadowColor, fontSize = 14.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-                onTextLayout = { truncated = it.hasVisualOverflow }
-            )
         }
         trailingContent?.invoke(node)
     }
@@ -302,6 +360,6 @@ private fun FileTreeIcon(node: FileTreeNode, expanded: Boolean) {
     }
     Image(
         custom ?: painterResource(resource), null, Modifier.fillMaxSize(),
-        colorFilter = if (custom == null) ColorFilter.tint(gray2Dark) else null
+        colorFilter = if (custom == null) ColorFilter.tint(componentStyle.secondary) else null
     )
 }

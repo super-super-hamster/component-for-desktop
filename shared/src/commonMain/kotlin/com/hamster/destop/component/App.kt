@@ -2,6 +2,7 @@ package com.hamster.destop.component
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,11 +18,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,27 +36,35 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.PopupDirection
+import com.hamster.destop.component.function.radioKeys
+import com.hamster.destop.component.parameter.ComponentStyle
+import com.hamster.destop.component.parameter.LocalComponentStyle
 import com.hamster.destop.component.parameter.PopupConfig
 import com.hamster.destop.component.parameter.PopupSize
 import com.hamster.destop.component.parameter.blueLight
+import com.hamster.destop.component.parameter.componentStyle
 import component.shared.generated.resources.Res
 import component.shared.generated.resources.add_line
 import component.shared.generated.resources.eraser_line
+import component.shared.generated.resources.folder_line
 import component.shared.generated.resources.home_4_line
 import component.shared.generated.resources.minimize_line
 import component.shared.generated.resources.search_line
+import kotlinx.datetime.LocalDate
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.DrawableResource
@@ -76,6 +90,7 @@ private val examples = buildList {
     group("提示与导航", "Tooltip" to "悬停提示", "Breadcrumb" to "面包屑导航", "Menu" to "右键菜单",
         "Tabs（等宽）" to "等宽文字标签", "Tabs（自适应）" to "自适应图文标签", "Popover" to "悬浮面板",
         "FileTree" to "文件树")
+    group("日期选择", "Calendar" to "日历", "DatePicker" to "日期选择器", "DateRangePicker" to "日期区间选择器")
     group("进度与加载", "LinearProgress" to "横向进度条", "CircularProgress" to "环形进度条",
         "ImageSkeleton" to "图片骨架屏", "TextSkeleton" to "文字骨架屏")
 }
@@ -83,6 +98,15 @@ private val examples = buildList {
 @Composable
 @Preview
 fun App() {
+    val defaults = LocalComponentStyle.current ?: ComponentStyle(dark = isSystemInDarkTheme())
+    var style by remember(defaults) { mutableStateOf(defaults) }
+    CompositionLocalProvider(LocalComponentStyle provides style) {
+        Showcase(style) { style = it }
+    }
+}
+
+@Composable
+private fun Showcase(style: ComponentStyle, onStyleChange: (ComponentStyle) -> Unit) {
     val grid = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     var language by remember { mutableStateOf("Kotlin") }
@@ -90,7 +114,10 @@ fun App() {
     var checked by remember { mutableStateOf(true) }
     var switchOn by remember { mutableStateOf(false) }
     var notifications by remember { mutableStateOf(true) }
-    var rememberChoice by remember { mutableStateOf(false) }
+    var channels by remember { mutableStateOf(setOf("邮件")) }
+    val availableChannels = listOf("邮件", "桌面", "声音")
+    var advancedMenu by remember { mutableStateOf(false) }
+    var filterDraft by remember { mutableStateOf("") }
     var homeExpanded by remember { mutableStateOf(false) }
     var showRecent by remember { mutableStateOf(true) }
     val skeletonState = rememberSkeletonState()
@@ -108,6 +135,12 @@ fun App() {
     var notes by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var searchState by remember { mutableStateOf<SearchState<ComponentExample>>(SearchState.Idle) }
+    fun search(keyword: String) {
+        val term = keyword.trim()
+        searchState = if (term.isEmpty()) SearchState.Idle else SearchState.Results(term, examples.filter {
+            it.name.contains(term, ignoreCase = true) || it.label.contains(term)
+        })
+    }
     var statusTab by remember { mutableIntStateOf(0) }
     var sectionTab by remember { mutableIntStateOf(0) }
     var menuCount by remember { mutableStateOf(3) }
@@ -115,8 +148,16 @@ fun App() {
     var shortcut by remember { mutableStateOf("Ctrl+Shift+S") }
     val tree = rememberFileTreeState(setOf("apps", "api", "src", "tests", "services"))
     var openedFile by remember { mutableStateOf<String?>(null) }
+    var calendarDay by remember { mutableStateOf<LocalDate?>(null) }
+    var dueDate by remember { mutableStateOf<LocalDate?>(null) }
+    var reportDates by remember { mutableStateOf<DateRange?>(null) }
+    var presetsOpen by remember { mutableStateOf(true) }
+    val reportPresets = remember {
+        listOf(DatePresets.lastDays(7), DatePresets.lastDays(30),
+            DatePresets.thisMonth(), DatePresets.lastMonth())
+    }
     var clickedPath by remember { mutableStateOf<Int?>(null) }
-    MaterialTheme {
+    MaterialTheme(colorScheme = if (style.dark) darkColorScheme() else lightColorScheme()) {
         val focus = LocalFocusManager.current
         Surface(
             modifier = Modifier.fillMaxSize().pointerInput(focus) {
@@ -145,8 +186,15 @@ fun App() {
                 }
                 item {
                     ComponentCard("Button") {
-                        Button(onClick = {}) {
-                            Text("普通按钮")
+                        Popover(showArrow = true, anchor = { open ->
+                            Button(onClick = open, prominent = true) { Text("外观设置") }
+                        }) {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                SwitchItem("深色模式", style.dark, { onStyleChange(style.copy(dark = it)) })
+                                SwitchItem("增强对比度", style.highContrast, { onStyleChange(style.copy(highContrast = it)) })
+                                SwitchItem("减少动态效果", style.reduceMotion, { onStyleChange(style.copy(reduceMotion = it)) })
+                                SwitchItem("减少透明效果", style.reduceTransparency, { onStyleChange(style.copy(reduceTransparency = it)) })
+                            }
                         }
                     }
                 }
@@ -214,8 +262,9 @@ fun App() {
                         ClickItem(
                             title = "返回顶部",
                             icon = painterResource(Res.drawable.home_4_line),
+                            iconFilter = style.iconFilter,
                             description = "回到组件列表开头",
-                            onClick = { scope.launch { grid.animateScrollToItem(0) } }
+                            onClick = { scope.launch { if (style.reduceMotion) grid.scrollToItem(0) else grid.animateScrollToItem(0) } }
                         )
                     }
                 }
@@ -231,12 +280,21 @@ fun App() {
                 }
                 item {
                     ComponentCard("CheckItem", minContentHeight = 112.dp) {
-                        CheckItem(
-                            title = "记住选择",
-                            description = "下次使用相同的选项",
-                            checked = rememberChoice,
-                            onCheckedChange = { rememberChoice = it }
-                        )
+                        Column {
+                            val all = when (channels.size) {
+                                0 -> ToggleableState.Off
+                                availableChannels.size -> ToggleableState.On
+                                else -> ToggleableState.Indeterminate
+                            }
+                            CheckItem("全部通知方式", all, {
+                                channels = if (it) availableChannels.toSet() else emptySet()
+                            }, readOnly = !notifications, description = if (!notifications) "请先开启消息通知" else null)
+                            for (channel in availableChannels) {
+                                CheckItem(channel, channel in channels, {
+                                    channels = if (it) channels + channel else channels - channel
+                                }, modifier = Modifier.padding(start = 16.dp), readOnly = !notifications)
+                            }
+                        }
                     }
                 }
                 item {
@@ -294,17 +352,9 @@ fun App() {
                     ComponentCard("SearchInput", minContentHeight = 168.dp) {
                         SearchInput(
                             query = query,
-                            onQueryChange = {
-                                query = it
-                                searchState = SearchState.Idle
-                            },
+                            onQueryChange = { query = it; search(it) },
                             state = searchState,
-                            onSearch = { keyword ->
-                                val matches = examples.filter { (name, label) ->
-                                    name.contains(keyword, ignoreCase = true) || label.contains(keyword)
-                                }
-                                searchState = SearchState.Results(keyword, matches)
-                            },
+                            onSearch = ::search,
                             onResultSelected = {
                                 query = it.name
                                 searchState = SearchState.Idle
@@ -357,7 +407,7 @@ fun App() {
                             onValueChange = { fileName = it },
                             title = "文件名",
                             hint = "请输入文件名",
-                            inputRegex = "[A-Za-z0-9_.-]*",
+                            inputRegex = "[\\p{L}\\p{N}_.-]*",
                             supplementaryText = if (fileName.endsWith(".kt")) "" else ".kt",
                             maxLength = 24,
                             showCounter = true,
@@ -383,7 +433,9 @@ fun App() {
                             modifier = Modifier.selectableGroup(),
                             horizontalArrangement = Arrangement.spacedBy(24.dp)
                         ) {
-                            for (level in listOf("低", "中", "高")) {
+                            val levels = listOf("低", "中", "高")
+                            val targets = remember { List(levels.size) { FocusRequester() } }
+                            for ((i, level) in levels.withIndex()) {
                                 Column(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -391,7 +443,8 @@ fun App() {
                                     Radio(
                                         selected = priority == level,
                                         onClick = { priority = level },
-                                        modifier = Modifier.semantics { contentDescription = "${level}优先级" }
+                                        modifier = Modifier.radioKeys(i, targets) { priority = levels[it] }
+                                            .semantics { contentDescription = "${level}优先级" }
                                     )
                                     Text(level, style = MaterialTheme.typography.bodySmall)
                                 }
@@ -402,9 +455,12 @@ fun App() {
                 item {
                     ComponentCard("RadioItem", minContentHeight = 132.dp) {
                         Column(Modifier.selectableGroup()) {
-                            for (option in listOf("按名称", "按修改时间")) {
+                            val options = listOf("按名称", "按修改时间")
+                            val targets = remember { List(options.size) { FocusRequester() } }
+                            for ((i, option) in options.withIndex()) {
                                 RadioItem(
                                     title = option,
+                                    modifier = Modifier.radioKeys(i, targets) { sortOrder = options[it] },
                                     selected = sortOrder == option,
                                     onClick = { sortOrder = option }
                                 )
@@ -467,6 +523,7 @@ fun App() {
                             title = "首页设置",
                             description = "管理首页显示内容",
                             icon = painterResource(Res.drawable.home_4_line),
+                            iconFilter = style.iconFilter,
                             expanded = homeExpanded,
                             onExpandedChange = { homeExpanded = it }
                         ) {
@@ -492,6 +549,7 @@ fun App() {
                                 Image(
                                     painterResource(Res.drawable.home_4_line),
                                     contentDescription = "首页图标",
+                                    colorFilter = style.iconFilter,
                                     modifier = Modifier.fillMaxSize()
                                         .background(blueLight.copy(alpha = 0.12f)).padding(16.dp)
                                 )
@@ -517,29 +575,21 @@ fun App() {
                 }
                 item {
                     ComponentCard("Menu") {
-                        Menu(
-                            items = listOf(
-                                MenuItem("增加一项", painterResource(Res.drawable.add_line), "Ctrl++") { menuCount++ },
-                                MenuItem("减少一项", painterResource(Res.drawable.minimize_line), "Ctrl+-",
-                                    enabled = menuCount > 0) { menuCount-- },
-                                MenuItem(
-                                    text = "设置数量",
-                                    children = listOf(
-                                        MenuItem("5 项") { menuCount = 5 },
-                                        MenuItem("10 项") { menuCount = 10 },
-                                        MenuItem(
-                                            text = "更多数量",
-                                            children = listOf(20, 50, 100).map { count ->
-                                                MenuItem("$count 项") { menuCount = count }
-                                            }
-                                        )
-                                    )
-                                ),
-                                MenuItem("恢复默认", enabled = menuCount != 3) { menuCount = 3 },
-                                MenuItem("清空", painterResource(Res.drawable.eraser_line), "Delete",
-                                    enabled = menuCount > 0, destructive = true, dividerBefore = true) { menuCount = 0 }
-                            )
-                        ) {
+                        val larger = listOf(20, 50, 100).map { count -> MenuItem("$count 项") { menuCount = count } }
+                        val amounts = listOf(MenuItem("5 项") { menuCount = 5 }, MenuItem("10 项") { menuCount = 10 })
+                        val commands = listOfNotNull(
+                            MenuItem("增加一项", painterResource(Res.drawable.add_line),
+                                if (advancedMenu) "Ctrl++" else null) { menuCount++ },
+                            if (menuCount > 0) MenuItem("减少一项", painterResource(Res.drawable.minimize_line),
+                                if (advancedMenu) "Ctrl+-" else null) { menuCount-- } else null,
+                            MenuItem("设置数量", children = if (advancedMenu) amounts + MenuItem("更多数量", larger)
+                                else amounts + larger),
+                            if (menuCount != 3) MenuItem("恢复默认") { menuCount = 3 } else null,
+                            if (menuCount > 0) MenuItem("清空", painterResource(Res.drawable.eraser_line),
+                                if (advancedMenu) "Delete" else null, destructive = true, dividerBefore = true
+                            ) { menuCount = 0 } else null
+                        )
+                        Menu(items = commands) {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -547,6 +597,7 @@ fun App() {
                             ) {
                                 Text("当前 $menuCount 项", style = MaterialTheme.typography.titleMedium)
                                 Text("右键调整数量", style = MaterialTheme.typography.bodySmall)
+                                SwitchItem("演示多级菜单", advancedMenu, { advancedMenu = it })
                             }
                         }
                     }
@@ -572,8 +623,8 @@ fun App() {
                             equalWidth = false
                         ) {
                             tab { TabLabel(Res.drawable.home_4_line, "主页") }
-                            tab { TabLabel(Res.drawable.search_line, "快速搜索") }
-                            tab { TabLabel(Res.drawable.add_line, "新建") }
+                            tab { TabLabel(Res.drawable.search_line, "搜索") }
+                            tab { TabLabel(Res.drawable.folder_line, "文件") }
                         }
                     }
                 }
@@ -582,6 +633,7 @@ fun App() {
                         Popover(anchor = { open ->
                             Button(onClick = open) { Text("显示选项") }
                         }) {
+                            Input(filterDraft, { filterDraft = it }, hint = "筛选草稿", modifier = Modifier.fillMaxWidth())
                             SwitchItem("显示隐藏文件", showHiddenFiles, { showHiddenFiles = it })
                             Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("完成") }
                         }
@@ -625,6 +677,38 @@ fun App() {
                         }
                     }
                 }
+                item {
+                    ComponentCard("Calendar") {
+                        Calendar(selectedDate = calendarDay, onDateSelected = { calendarDay = it })
+                    }
+                }
+                item {
+                    ComponentCard("DatePicker") {
+                        DatePicker(
+                            value = dueDate,
+                            onValueChange = { dueDate = it },
+                            title = "截止日期",
+                            supportingText = "点击年月可快速跳转"
+                        )
+                    }
+                }
+                item {
+                    ComponentCard("DateRangePicker") {
+                        DateRangePicker(
+                            value = reportDates,
+                            onValueChange = { reportDates = it },
+                            title = "报表日期",
+                            presets = reportPresets,
+                            presetsExpanded = presetsOpen,
+                            onPresetsExpandedChange = { presetsOpen = it },
+                            selectionHint = { start, end ->
+                                if (start != null && end == null) "已选 $start，请选择另一端" else null
+                            },
+                            validateRange = { if (it.days > 31) "报表日期不能超过 31 天" else null },
+                            supportingText = "可跨月选择，最多 31 天"
+                        )
+                    }
+                }
             }
         }
     }
@@ -649,7 +733,7 @@ private val sampleTree = run {
 @Composable
 private fun TabLabel(icon: DrawableResource, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp))
+        Image(painterResource(icon), contentDescription = null, modifier = Modifier.size(18.dp), colorFilter = componentStyle.iconFilter)
         Text(text)
     }
 }
@@ -659,7 +743,8 @@ private fun HomeIconButton() {
     IconButton(
         icon = painterResource(Res.drawable.home_4_line),
         onClick = {},
-        contentDescription = "首页"
+        contentDescription = "首页",
+        tint = componentStyle.text
     )
 }
 

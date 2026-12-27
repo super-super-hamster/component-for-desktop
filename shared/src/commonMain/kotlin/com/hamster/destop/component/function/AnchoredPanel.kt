@@ -4,12 +4,17 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
@@ -20,7 +25,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.hamster.destop.component.parameter.PopupConfig
 import com.hamster.destop.component.parameter.PopupSize
-import com.hamster.destop.component.parameter.cardColor
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
 
 private val panelElevation = 8.dp
@@ -37,14 +42,16 @@ internal fun BoxScope.AnchoredPanel(
     focusable: Boolean = true,
     consumePointerInputOutside: Boolean = focusable,
     positionProvider: PanelPositionProvider? = null,
+    showArrow: Boolean = false,
     onKey: (KeyEvent) -> Boolean = { false },
     content: @Composable () -> Unit
 ) {
+    val style = componentStyle
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = expanded
     val transition = rememberTransition(visible, label = "Panel")
     val progress by transition.animateFloat(
-        transitionSpec = { tween(if (targetState) 180 else 120) },
+        transitionSpec = { tween(style.duration(if (targetState) 180 else 120)) },
         label = "PanelProgress"
     ) { if (it) 1f else 0f }
     if (visible.isIdle && !visible.currentState) return
@@ -86,12 +93,46 @@ internal fun BoxScope.AnchoredPanel(
                         scaleX = 0.92f + 0.08f * progress
                         scaleY = scaleX
                         transformOrigin = provider.transformOrigin
-                    },
+                    }.then(if (showArrow && provider is AnchoredPopupPositionProvider) {
+                        Modifier.anchorArrow(provider, style.panel)
+                    } else Modifier),
                 shape = config.shape ?: defaultShape,
-                color = cardColor,
+                color = style.panel,
+                contentColor = style.text,
+                border = if (style.highContrast) BorderStroke(1.dp, style.outline) else null,
                 shadowElevation = panelElevation,
                 content = content
             )
         }
+    }
+}
+
+/** 计算最终窗口位置后再定位尖角。靠近圆角时向内收，避免碰到圆角。 */
+private fun Modifier.anchorArrow(provider: AnchoredPopupPositionProvider, color: Color) = drawWithCache {
+    val side = provider.actualDirection
+    val center = provider.anchorCenter
+    val vertical = side == PopupDirection.Top || side == PopupDirection.Bottom
+    val length = if (vertical) size.width else size.height
+    val margin = minOf(length / 2, 22.dp.toPx())
+    val offset = (if (vertical) center.x else center.y).toFloat().coerceIn(margin, length - margin)
+    val radius = minOf(8.dp.toPx(), margin)
+    fun point(along: Float, out: Float): Offset = when (side) {
+        PopupDirection.Bottom -> Offset(offset + along, -out)
+        PopupDirection.Top -> Offset(offset + along, size.height + out)
+        PopupDirection.Right -> Offset(-out, offset + along)
+        PopupDirection.Left -> Offset(size.width + out, offset + along)
+    }
+    val triangle = Path().apply {
+        val start = point(-radius, -1f)
+        val tip = point(0f, radius)
+        val end = point(radius, -1f)
+        moveTo(start.x, start.y)
+        lineTo(tip.x, tip.y)
+        lineTo(end.x, end.y)
+        close()
+    }
+    onDrawWithContent {
+        drawContent()
+        drawPath(triangle, color)
     }
 }

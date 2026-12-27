@@ -1,8 +1,14 @@
 package com.hamster.destop.component.function
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -23,11 +29,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -37,6 +47,9 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.takeOrElse
 import com.hamster.destop.component.CardEdge
+import com.hamster.destop.component.parameter.componentStyle
+import component.shared.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 internal expect fun resizeCursor(orientation: Orientation): PointerIcon
 
@@ -103,7 +116,36 @@ private fun BoxScope.ResizeEdge(edge: CardEdge, padding: Dp, resize: (CardEdge, 
         Modifier.height(thickness).fillMaxWidth()
     }
     val drag = rememberDraggableState { delta -> resize(edge, with(density) { delta.toDp() }) }
-    Spacer(region.then(size).pointerHoverIcon(resizeCursor(orientation)).draggable(drag, orientation))
+    val source = remember { MutableInteractionSource() }
+    val focused by source.collectIsFocusedAsState()
+    val hovered by source.collectIsHoveredAsState()
+    val label = stringResource(when (edge) {
+        CardEdge.Left -> Res.string.resize_left
+        CardEdge.Right -> Res.string.resize_right
+        CardEdge.Top -> Res.string.resize_top
+        CardEdge.Bottom -> Res.string.resize_bottom
+    })
+    val tint = componentStyle.accent
+    Spacer(region.then(size)
+        .background(when {
+            focused -> tint.copy(alpha = 0.6f)
+            hovered -> tint.copy(alpha = 0.25f)
+            else -> Color.Transparent
+        })
+        .semantics { contentDescription = label }
+        .onKeyEvent {
+            if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
+            val step = if (it.isShiftPressed) 1.dp else 8.dp
+            val delta = when (it.key) {
+                if (horizontal) Key.DirectionLeft else Key.DirectionUp -> -step
+                if (horizontal) Key.DirectionRight else Key.DirectionDown -> step
+                else -> return@onKeyEvent false
+            }
+            resize(edge, delta)
+            true
+        }
+        .hoverable(source).focusable(interactionSource = source)
+        .pointerHoverIcon(resizeCursor(orientation)).draggable(drag, orientation))
 }
 
 private class CardBounds {

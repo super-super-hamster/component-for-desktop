@@ -50,3 +50,15 @@ internal fun KeyEvent.shortcutLabel(): String? {
         if (main != null) add(main)
     }.joinToString("+")
 }
+
+internal expect val isMacDesktop: Boolean
+
+/** 只改变键帽，不修改保存值。Control 和 Command 对应不同物理键。 */
+internal fun platformShortcutLabel(key: String, mac: Boolean = isMacDesktop): String =
+    if (!mac) key else when (key) {
+        "Meta" -> "⌘"
+        "Ctrl" -> "⌃"
+        "Shift" -> "⇧"
+        "Alt" -> "⌥"
+        else -> key
+    }

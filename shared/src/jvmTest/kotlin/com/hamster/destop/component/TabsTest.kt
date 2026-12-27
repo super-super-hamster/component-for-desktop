@@ -102,7 +102,7 @@ class TabsTest {
     @Test
     fun slotOpacityFollowsSelectionHoverAndDisabledState() = runComposeUiTest {
         setContent {
-            Tabs(0, {}, backgroundColor = Color.White, indicatorColor = Color.White) {
+            Tabs(0, {}, backgroundColor = Color.White, indicatorColor = Color.White, unselectedAlpha = 0.5f) {
                 repeat(3) { index ->
                     tab(enabled = index != 2) { Box(Modifier.size(18.dp).background(Color.Black)) }
                 }

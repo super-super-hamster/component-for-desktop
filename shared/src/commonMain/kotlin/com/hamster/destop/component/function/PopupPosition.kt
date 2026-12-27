@@ -56,6 +56,8 @@ internal class AnchoredPopupPositionProvider(
     private val offset: IntOffset = IntOffset.Zero
 ) : PanelPositionProvider {
     override val transformOrigin get() = actualDirection.transformOrigin
+    var anchorCenter by mutableStateOf(IntOffset.Zero)
+        private set
     var actualDirection by mutableStateOf(direction)
         private set
     override var availableSize by mutableStateOf<IntSize?>(null)
@@ -101,10 +103,12 @@ internal class AnchoredPopupPositionProvider(
             PopupDirection.Bottom -> anchor.bottom + spacing
             else -> anchor.center.y - height / 2
         }
-        return IntOffset(
+        val position = IntOffset(
             x.coerceIn(0, (windowSize.width - width).coerceAtLeast(0)),
             y.coerceIn(0, (windowSize.height - height).coerceAtLeast(0))
         )
+        anchorCenter = anchorBounds.center - position
+        return position
     }
 }
 

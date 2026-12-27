@@ -10,7 +10,8 @@ data class FieldColors(
     val focusedBorderColor: Color,
     val errorBorderColor: Color,
     val textColor: Color,
-    val hintColor: Color
+    val hintColor: Color,
+    val errorTextColor: Color = errorBorderColor
 )
 
 object FieldDefaults {
@@ -21,10 +22,11 @@ object FieldDefaults {
 
     fun colors(
         backgroundColor: Color = cardColor,
-        borderColor: Color = gray3Light,
+        borderColor: Color = controlOutline,
         focusedBorderColor: Color = blueLight,
         errorBorderColor: Color = redLight,
         textColor: Color = shadowColor,
-        hintColor: Color = grayLight
-    ) = FieldColors(backgroundColor, borderColor, focusedBorderColor, errorBorderColor, textColor, hintColor)
+        hintColor: Color = gray2Dark,
+        errorTextColor: Color = if (errorBorderColor == redLight) errorLabel else errorBorderColor
+    ) = FieldColors(backgroundColor, borderColor, focusedBorderColor, errorBorderColor, textColor, hintColor, errorTextColor)
 }

@@ -7,6 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -22,12 +25,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.triStateToggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -40,8 +46,10 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -49,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -61,9 +70,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -72,18 +83,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hamster.destop.component.function.CardResizeBox
 import com.hamster.destop.component.function.PopupDirection
+import com.hamster.destop.component.function.controlFeedback
 import com.hamster.destop.component.function.controlOpacity
+import com.hamster.destop.component.function.platformShortcutLabel
 import com.hamster.destop.component.function.rememberAnchoredPopupPositionProvider
-import com.hamster.destop.component.parameter.blueLight
 import com.hamster.destop.component.parameter.cardColor
-import com.hamster.destop.component.parameter.gray2Light
-import com.hamster.destop.component.parameter.gray5Light
-import com.hamster.destop.component.parameter.grayLight
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.greenLight
 import com.hamster.destop.component.parameter.shadowColor
 import com.hamster.destop.component.parameter.squircleShape
 import com.hamster.destop.component.parameter.squircleShapeSmall
-import com.hamster.destop.component.parameter.uncheckedControlColor
 import io.github.alexzhirkevich.compottie.ExperimentalCompottieApi
 import io.github.alexzhirkevich.compottie.dynamic.rememberLottieDynamicProperties
 import io.github.alexzhirkevich.compottie.rememberLottiePainter
@@ -99,7 +108,7 @@ private val defaultCardPadding = PaddingValues(horizontal = 20.dp, vertical = 1.
 @Composable
 fun ContentColumnCard(
     modifier: Modifier = Modifier,
-    color: Color = cardColor,
+    color: Color = componentStyle.surface,
     outerPadding: PaddingValues = defaultCardPadding,
     resizeLeft: Boolean = false,
     resizeRight: Boolean = false,
@@ -121,7 +130,7 @@ fun ContentColumnCard(
 @Composable
 fun ContentRowCard(
     modifier: Modifier = Modifier,
-    color: Color = cardColor,
+    color: Color = componentStyle.surface,
     outerPadding: PaddingValues = defaultCardPadding,
     resizeLeft: Boolean = false,
     resizeRight: Boolean = false,
@@ -150,7 +159,7 @@ private fun ContentCard(color: Color, content: @Composable ColumnScope.() -> Uni
             spotColor = shadowColor,
             ambientColor = shadowColor
         ),
-        colors = CardDefaults.cardColors(containerColor = color),
+        colors = CardDefaults.cardColors(containerColor = color, contentColor = componentStyle.text),
         shape = squircleShape,
         content = content
     )
@@ -163,7 +172,7 @@ fun Tooltip(
     text: String,
     modifier: Modifier = Modifier,
     direction: PopupDirection = PopupDirection.Top,
-    backgroundColor: Color = shadowColor.copy(alpha = 0.9f),
+    backgroundColor: Color = if (componentStyle.reduceTransparency) shadowColor else shadowColor.copy(alpha = 0.9f),
     textColor: Color = Color.White,
     fontSize: TextUnit = 12.sp,
     spacing: Dp = 6.dp,
@@ -182,15 +191,24 @@ fun Tooltip(
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val active = enabled && text.isNotBlank()
+    var focused by remember { mutableStateOf(false) }
+    var dismissed by remember(hovered, focused, text) { mutableStateOf(false) }
 
-    LaunchedEffect(hovered, active, delayMillis) {
-        if (hovered && active) {
+    LaunchedEffect(hovered, focused, dismissed, active, delayMillis) {
+        if ((hovered || focused) && active && !dismissed) {
             delay(delayMillis.milliseconds)
             state.show()
         }
     }
 
-    Box(modifier) {
+    Box(modifier.onFocusChanged { focused = it.hasFocus }
+        .onKeyEvent {
+            if (it.key == Key.Escape && it.type == KeyEventType.KeyDown && state.isVisible) {
+                dismissed = true
+                state.dismiss()
+                true
+            } else false
+        }.focusGroup()) {
         TooltipBox(
             modifier = Modifier.hoverable(interactions, enabled = active),
             positionProvider = provider,
@@ -206,7 +224,7 @@ fun Tooltip(
 @Composable
 internal fun TooltipScope.TooltipContent(
     text: String,
-    backgroundColor: Color = shadowColor.copy(alpha = 0.9f),
+    backgroundColor: Color = if (componentStyle.reduceTransparency) shadowColor else shadowColor.copy(alpha = 0.9f),
     textColor: Color = Color.White,
     fontSize: TextUnit = 12.sp,
     maxWidth: Dp = 240.dp
@@ -226,8 +244,8 @@ internal fun TooltipScope.TooltipContent(
 fun Shortcut(
     shortcut: String,
     modifier: Modifier = Modifier,
-    backgroundColor: Color = gray5Light,
-    textColor: Color = shadowColor
+    backgroundColor: Color = componentStyle.track,
+    textColor: Color = componentStyle.text
 ) {
     if (shortcut.isBlank()) return
     val keys = remember(shortcut) {
@@ -235,20 +253,22 @@ fun Shortcut(
         // 末尾的加号是按键本身，例如 "Ctrl++" 或 "Ctrl + +"。
         if (shortcut.trimEnd().endsWith('+')) labels + "+" else labels
     }
-    Row(
+    FlowRow(
         modifier = modifier.clearAndSetSemantics { text = AnnotatedString(keys.joinToString("+")) },
         horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         keys.forEachIndexed { index, key ->
-            if (index > 0) Text("+", color = grayLight, fontSize = 11.sp, lineHeight = 14.sp)
-            Box(
-                modifier = Modifier.height(20.dp).widthIn(min = 20.dp)
-                    .background(backgroundColor, RoundedCornerShape(4.dp))
-                    .padding(horizontal = 5.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(key, color = textColor, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (index > 0) Text("+", color = componentStyle.secondary, fontSize = 11.sp, lineHeight = 14.sp)
+                Box(
+                    modifier = Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp)
+                        .background(backgroundColor, RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(platformShortcutLabel(key), color = textColor, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
+                }
             }
         }
     }
@@ -304,15 +324,15 @@ fun Radio(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     size: Dp = 26.dp,
-    unselectedColor: Color = gray2Light,
-    selectedColor: Color = blueLight,
+    unselectedColor: Color = componentStyle.outline,
+    selectedColor: Color = componentStyle.focus,
     readOnly: Boolean = false
 ) {
     val color by animateColorAsState(
-        if (selected) selectedColor else unselectedColor, tween(160), label = "RadioColor"
+        if (selected) selectedColor else unselectedColor, tween(componentStyle.duration(160)), label = "RadioColor"
     )
     val progress by animateFloatAsState(
-        if (selected) 1f else 0f, tween(160), label = "RadioDot"
+        if (selected) 1f else 0f, tween(componentStyle.duration(160)), label = "RadioDot"
     )
     Canvas(modifier.size(size).radioSelection(selected, readOnly, onClick)) {
         val radius = this.size.minDimension / 2f
@@ -322,18 +342,21 @@ fun Radio(
     }
 }
 
+@Composable
 internal fun Modifier.radioSelection(
     selected: Boolean,
     readOnly: Boolean,
-    onClick: (() -> Unit)?
+    onClick: (() -> Unit)?,
+    row: Boolean = false
 ): Modifier {
     val base = controlOpacity(readOnly = readOnly)
     if (onClick == null) return base
-    return base.selectable(
+    val source = remember { MutableInteractionSource() }
+    return base.controlFeedback(source, !readOnly, if (row) squircleShapeSmall else CircleShape, row, outerRing = !row).selectable(
         selected = selected,
         enabled = !readOnly,
         role = Role.RadioButton,
-        interactionSource = null,
+        interactionSource = source,
         indication = null,
         onClick = { if (!selected) onClick() }
     )
@@ -346,40 +369,68 @@ fun CheckBox(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     size: Dp = 32.dp,
-    uncheckedBackgroundColor: Color = uncheckedControlColor,
-    checkedBackgroundColor: Color = blueLight,
+    uncheckedBackgroundColor: Color = componentStyle.unchecked,
+    checkedBackgroundColor: Color = componentStyle.focus,
+    readOnly: Boolean = false
+) = CheckBox(
+    ToggleableState(checked), onCheckedChange, modifier, size, uncheckedBackgroundColor, checkedBackgroundColor, readOnly
+)
+
+/** 部分选中时点击请求全选。汇总值由调用方根据可用子项计算。 */
+@Composable
+fun CheckBox(
+    state: ToggleableState,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    modifier: Modifier = Modifier,
+    size: Dp = 32.dp,
+    uncheckedBackgroundColor: Color = componentStyle.unchecked,
+    checkedBackgroundColor: Color = componentStyle.focus,
     readOnly: Boolean = false
 ) {
+    val style = componentStyle
+    val shape = squircleShapeSmall
+    val action = if (onCheckedChange == null) Modifier else Modifier.checkSelection(state, readOnly, false, onCheckedChange)
+    val tint = if (checkedBackgroundColor.luminance() < 0.2f) Color.White else Color.Black
     Box(
-        modifier = modifier
-            .size(size)
-            .controlOpacity(readOnly = readOnly)
-            .clip(squircleShapeSmall)
-            .background(if (checked) checkedBackgroundColor else uncheckedBackgroundColor)
-            .controlToggle(checked, readOnly, Role.Checkbox, onCheckedChange),
+        modifier.size(size).controlOpacity(readOnly = readOnly).then(action).clip(shape)
+            .background(if (state != ToggleableState.Off) checkedBackgroundColor else uncheckedBackgroundColor)
+            .then(if (state == ToggleableState.Off) Modifier.border(1.dp, style.outline, shape) else Modifier),
         contentAlignment = Alignment.Center
     ) {
-        CheckIcon(
-            visible = checked,
-            modifier = Modifier.fillMaxSize(0.8f),
-            tint = if (checkedBackgroundColor.luminance() < 0.2f) Color.White else Color.Unspecified
-        )
+        if (state == ToggleableState.Indeterminate) {
+            Box(Modifier.width(size * 0.48f).height(size * 0.1f).background(tint, shape))
+        } else CheckIcon(visible = state == ToggleableState.On, modifier = Modifier.fillMaxSize(0.8f), tint = tint)
     }
 }
 
+@Composable
+internal fun Modifier.checkSelection(
+    state: ToggleableState,
+    readOnly: Boolean,
+    row: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return controlFeedback(source, !readOnly, row = row, outerRing = !row)
+        .triStateToggleable(state, interactionSource = source, indication = null, enabled = !readOnly,
+            role = Role.Checkbox, onClick = { onCheckedChange(state != ToggleableState.On) })
+}
+
+@Composable
 internal fun Modifier.controlToggle(
     checked: Boolean,
     readOnly: Boolean,
     role: Role,
-    onCheckedChange: ((Boolean) -> Unit)?
-): Modifier = if (onCheckedChange == null) this else toggleable(
-    value = checked,
-    enabled = !readOnly,
-    role = role,
-    interactionSource = null,
-    indication = null,
-    onValueChange = onCheckedChange
-)
+    onCheckedChange: ((Boolean) -> Unit)?,
+    row: Boolean = false
+): Modifier {
+    if (onCheckedChange == null) return this
+    val source = remember { MutableInteractionSource() }
+    return controlFeedback(source, !readOnly, if (row) squircleShapeSmall else RoundedCornerShape(50), row, outerRing = !row).toggleable(
+        value = checked, enabled = !readOnly, role = role, interactionSource = source,
+        indication = null, onValueChange = onCheckedChange
+    )
+}
 
 // switch.json 在 400 × 400 的画布中央绘制了 184 × 106 的开关。
 private const val TrackWidth = 184f
@@ -400,14 +451,20 @@ fun Switch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     size: Dp = 56.dp,
-    uncheckedBackgroundColor: Color = uncheckedControlColor,
-    checkedBackgroundColor: Color = greenLight,
+    uncheckedBackgroundColor: Color = componentStyle.unchecked,
+    checkedBackgroundColor: Color = if (componentStyle.highContrast) componentStyle.accent else greenLight,
     thumbColor: Color = cardColor,
-    readOnly: Boolean = false
+    readOnly: Boolean = false,
+    showStateSymbols: Boolean = componentStyle.highContrast
 ) {
+    val style = componentStyle
     val composition = rememberIconComposition("switch.json")
     val frame = remember { Animatable(if (checked) OpenEnd else 0f) }
-    LaunchedEffect(checked) {
+    LaunchedEffect(checked, style.reduceMotion) {
+        if (style.reduceMotion) {
+            frame.snapTo(if (checked) OpenEnd else 0f)
+            return@LaunchedEffect
+        }
         // 跳过两段动作间的静止帧。切换途中再次点击时，从当前帧反向播放。
         if (checked && frame.value == CloseEnd) frame.snapTo(0f)
         if (!checked && frame.value == OpenEnd) frame.snapTo(CloseStart)
@@ -423,7 +480,7 @@ fun Switch(
 
     val trackColor by animateColorAsState(
         targetValue = if (checked) checkedBackgroundColor else uncheckedBackgroundColor,
-        animationSpec = tween(160),
+        animationSpec = tween(componentStyle.duration(160)),
         label = "SwitchTrack"
     )
     val currentThumb by rememberUpdatedState(thumbColor)
@@ -454,7 +511,18 @@ fun Switch(
             .width(size)
             .aspectRatio(TrackWidth / TrackHeight)
             .controlOpacity(readOnly = readOnly)
+            .then(if (!checked) Modifier.border(1.dp, style.outline, RoundedCornerShape(50)) else Modifier)
             .controlToggle(checked, readOnly, Role.Switch, onCheckedChange)
+            .drawWithContent {
+                drawContent()
+                if (showStateSymbols) {
+                    val ink = if (trackColor.luminance() < 0.18f) Color.White else Color.Black
+                    val x = this.size.width * if (checked) 0.26f else 0.74f
+                    val radius = this.size.height * 0.13f
+                    if (checked) drawLine(ink, Offset(x, center.y - radius), Offset(x, center.y + radius), 1.5.dp.toPx())
+                    else drawCircle(ink, radius, Offset(x, center.y), style = Stroke(1.5.dp.toPx()))
+                }
+            }
     ) {
         // 动画异步加载期间也显示对应状态，避免首次展示时开关短暂空白。
         if (composition == null || painter.intrinsicSize.width <= 1f) {

@@ -31,9 +31,9 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.parameter.blueLight
-import com.hamster.destop.component.parameter.gray5Light
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
 import kotlin.math.PI
 import kotlin.math.cos
@@ -50,8 +50,8 @@ fun LinearProgress(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     shape: Shape = squircleShapeSmall,
     fillShape: Shape = shape,
-    trackColor: Color = gray5Light,
-    fillColor: Color = blueLight,
+    trackColor: Color = componentStyle.track,
+    fillColor: Color = componentStyle.accent,
     bufferProgress: Float? = null,
     bufferColor: Color = fillColor.copy(alpha = 0.3f),
     animated: Boolean = true
@@ -70,7 +70,7 @@ fun LinearProgress(
             }
             val bounds = Size(track.width * length, track.height)
             val outline = fillShape.createOutline(bounds, layoutDirection, this)
-            translate(left = track.width * start) { drawOutline(outline, color) }
+            translate(left = track.width * if (layoutDirection == LayoutDirection.Rtl) 1f - start - length else start) { drawOutline(outline, color) }
         }
 
         drawRect(trackColor)
@@ -93,8 +93,8 @@ fun CircularProgress(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     strokeWidth: Dp = 6.dp,
     strokeCap: StrokeCap = StrokeCap.Round,
-    trackColor: Color = gray5Light,
-    fillColor: Color = blueLight,
+    trackColor: Color = componentStyle.track,
+    fillColor: Color = componentStyle.accent,
     bufferProgress: Float? = null,
     bufferColor: Color = fillColor.copy(alpha = 0.3f),
     startAngle: Float = -90f,
@@ -187,12 +187,23 @@ private fun progressState(
     } else {
         ProgressBarRangeInfo(progress.coerceIn(range), range)
     }
-    val fill = progressAnimation(progress?.let(::fraction) ?: 0f, animated)
+    val reduced = componentStyle.reduceMotion
+    val animate = animated && !reduced
+    val fill = progressAnimation(progress?.let(::fraction) ?: 0f, animate)
     val buffer = if (progress != null && bufferProgress != null) {
-        progressAnimation(fraction(bufferProgress), animated)
+        progressAnimation(fraction(bufferProgress), animate)
     } else null
     // 切换到确定进度时淡出加载动画。animated 只控制确定进度的过渡。
-    val alpha = progressAnimation(if (progress == null) 1f else 0f, animated)
+    val alpha = progressAnimation(if (progress == null) 1f else 0f, animate)
+    // 减少动态效果时保留缓慢的明暗提示，不再移动或旋转。
+    if (reduced && progress == null) {
+        val pulse = rememberInfiniteTransition(label = "Busy").animateFloat(
+            initialValue = 0.6f, targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1200), androidx.compose.animation.core.RepeatMode.Reverse),
+            label = "BusyOpacity"
+        )
+        return ProgressState(info, fill, buffer, rememberUpdatedState(0.5f), pulse.value)
+    }
     val phase = if (alpha.value > 0f) {
         rememberInfiniteTransition(label = "Progress").animateFloat(
             initialValue = 0f,

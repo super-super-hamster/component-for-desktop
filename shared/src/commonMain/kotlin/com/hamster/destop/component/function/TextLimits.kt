@@ -17,14 +17,16 @@ internal fun normalizeInput(value: TextFieldValue, singleLine: Boolean): TextFie
     return TextFieldValue(normalizeLineBreaks(value.text, singleLine), TextRange(index(value.selection.start), index(value.selection.end)))
 }
 
-internal fun limitError(before: String, after: String, maxLength: Int?, maxLines: Int?): String? {
+internal enum class TextLimit { Length, Lines }
+
+internal fun limitError(before: String, after: String, maxLength: Int?, maxLines: Int?): TextLimit? {
     if (maxLength != null) {
         val count = characterCount(after)
-        if (count > maxLength && count >= characterCount(before)) return "最多输入 ${maxLength} 个字符"
+        if (count > maxLength && count >= characterCount(before)) return TextLimit.Length
     }
     if (maxLines != null) {
         val breaks = after.count { it == '\n' }
-        if (breaks >= maxLines && breaks >= before.count { it == '\n' }) return "最多输入 ${maxLines} 行"
+        if (breaks >= maxLines && breaks >= before.count { it == '\n' }) return TextLimit.Lines
     }
     return null
 }

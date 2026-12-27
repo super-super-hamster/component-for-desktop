@@ -29,12 +29,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
-import com.hamster.destop.component.parameter.gray5Light
-import com.hamster.destop.component.parameter.gray6Light
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
-import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlinx.coroutines.flow.collectLatest
 
 enum class SkeletonAnimation { Shimmer, Pulse, None }
 
@@ -50,8 +49,9 @@ fun rememberSkeletonState(
     initialProgress: Float = 0f,
     syncMode: SkeletonSyncMode = SkeletonSyncMode.Shared
 ): SkeletonState {
-    val state = remember(animation, durationMillis, autoPlay, initialProgress, syncMode) {
-        SkeletonState(animation, durationMillis, autoPlay, initialProgress, syncMode)
+    val effective = if (componentStyle.reduceMotion) SkeletonAnimation.None else animation
+    val state = remember(effective, durationMillis, autoPlay, initialProgress, syncMode) {
+        SkeletonState(effective, durationMillis, autoPlay, initialProgress, syncMode)
     }
     LaunchedEffect(state) {
         snapshotFlow { state.isPlaying }.collectLatest { playing ->
@@ -137,16 +137,17 @@ fun ImageSkeleton(
     state: SkeletonState? = null,
     size: DpSize = DpSize(160.dp, 100.dp),
     shape: Shape = squircleShapeSmall,
-    color: Color = gray5Light,
-    highlightColor: Color = gray6Light,
+    color: Color = componentStyle.track,
+    highlightColor: Color = if (componentStyle.dark) componentStyle.pressed else componentStyle.surface,
     transitionDurationMillis: Int = 200,
+    announceLoading: Boolean = true,
     content: @Composable BoxScope.() -> Unit = {}
 ) {
     require(size.width > 0.dp && size.height > 0.dp) { "图片骨架屏宽高必须为正数" }
     SkeletonContainer(
         loading, modifier.size(size).clip(shape), transitionDurationMillis,
         placeholder = {
-            SkeletonPlaceholder(state ?: rememberSkeletonState(), color, highlightColor, Modifier.fillMaxSize()) {
+            SkeletonPlaceholder(state ?: rememberSkeletonState(), color, highlightColor, announceLoading, Modifier.fillMaxSize()) {
                 val bounds = Rect(Offset.Zero, this.size)
                 Path().apply { addRect(bounds) }
             }
@@ -169,9 +170,10 @@ fun TextSkeleton(
     lastLineFraction: Float = 0.6f,
     lineFractions: List<Float>? = null,
     shape: Shape = squircleShapeSmall,
-    color: Color = gray5Light,
-    highlightColor: Color = gray6Light,
+    color: Color = componentStyle.track,
+    highlightColor: Color = if (componentStyle.dark) componentStyle.pressed else componentStyle.surface,
     transitionDurationMillis: Int = 200,
+    announceLoading: Boolean = true,
     content: @Composable () -> Unit = {}
 ) {
     require(width == Dp.Unspecified || width > 0.dp) { "文字骨架屏宽度必须为正数" }
@@ -185,7 +187,7 @@ fun TextSkeleton(
     SkeletonContainer(loading, sized, transitionDurationMillis, placeholder = {
         val height = lineHeight * count + lineSpacing * (count - 1)
         SkeletonPlaceholder(
-            state ?: rememberSkeletonState(), color, highlightColor,
+            state ?: rememberSkeletonState(), color, highlightColor, announceLoading,
             Modifier.fillMaxWidth().height(height).clipToBounds()
         ) {
             // 合并为一条路径，所有行共用同一条渐变。
@@ -213,7 +215,7 @@ private fun SkeletonContainer(
     content: @Composable () -> Unit
 ) {
     require(transitionDurationMillis >= 0) { "过渡时长不能为负数" }
-    if (transitionDurationMillis == 0) {
+    if (componentStyle.reduceMotion || transitionDurationMillis == 0) {
         Box(modifier) { if (loading) placeholder() else content() }
     } else {
         Crossfade(loading, modifier, tween(transitionDurationMillis), label = "Skeleton") { pending ->
@@ -227,19 +229,21 @@ private fun SkeletonPlaceholder(
     state: SkeletonState,
     color: Color,
     highlightColor: Color,
+    announceLoading: Boolean,
     modifier: Modifier,
     outline: CacheDrawScope.() -> Path
 ) {
     val bounds = remember { mutableStateOf(Rect.Zero) }
-    DisposableEffect(state) {
-        state.attach(bounds)
+    val reduced = componentStyle.reduceMotion
+    DisposableEffect(state, reduced) {
+        if (!reduced) state.attach(bounds)
         onDispose { state.detach(bounds) }
     }
     val shared = state.animation == SkeletonAnimation.Shimmer && state.syncMode == SkeletonSyncMode.Shared
     val positioned = if (shared) modifier.onGloballyPositioned {
         bounds.value = Rect(it.positionInRoot(), it.size.toSize())
     } else modifier
-    Spacer(positioned.semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
+    Spacer(positioned.semantics { if (announceLoading) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate }
         .drawWithCache {
             val path = outline()
             val area = if (shared) state.sharedBounds else Rect(Offset.Zero, size)
@@ -250,7 +254,7 @@ private fun SkeletonPlaceholder(
             val offset = Offset(1f, tilt) * (halfWidth / (1 + tilt * tilt))
             val colors = listOf(color, highlightColor, color)
             onDrawBehind {
-                when (state.animation) {
+                when (if (reduced) SkeletonAnimation.None else state.animation) {
                     SkeletonAnimation.None -> drawPath(path, color)
                     SkeletonAnimation.Pulse -> {
                         val intensity = (1 - cos(2 * PI * state.progress)).toFloat() / 2

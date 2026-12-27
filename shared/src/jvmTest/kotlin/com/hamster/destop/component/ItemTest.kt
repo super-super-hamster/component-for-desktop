@@ -19,16 +19,16 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.parameter.FieldDefaults
+import com.hamster.destop.component.parameter.gray4Light
 import component.shared.generated.resources.Res
 import component.shared.generated.resources.home_4_line
 import io.github.alexzhirkevich.compottie.LocalLottieCache
 import io.github.alexzhirkevich.compottie.LottieCompositionCache
 import io.github.alexzhirkevich.compottie.LottieCompositionSpec
-import org.jetbrains.compose.resources.painterResource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.jetbrains.compose.resources.painterResource
 
 @OptIn(ExperimentalTestApi::class)
 class ItemTest {
@@ -105,7 +105,7 @@ class ItemTest {
         assertEquals(child.bottom, nextTop())
         assertEquals(collapsedTop + 1f, child.top)
         val pixels = onNodeWithTag("fold").captureToImage().toPixelMap()
-        assertEquals(FieldDefaults.colors().borderColor, pixels[pixels.width / 2, collapsedTop.toInt()])
+        assertEquals(gray4Light, pixels[pixels.width / 2, collapsedTop.toInt()])
         val down = arrowPixels()
         assertTrue(!pointsRight(down))
         assertTrue(opening.isNotEmpty() && opening != right && opening != down)

@@ -180,4 +180,19 @@ class InputCompletionTest {
         }
         onNodeWithText("first").assertIsFocused()
     }
+    @Test
+    fun rejectedSuggestionLetsSecondTabLeave() = runComposeUiTest {
+        setContent {
+            androidx.compose.foundation.layout.Column {
+                Input("ab", {}, supplementaryText = "123", inputRegex = "[a-z]+")
+                Input("next", {})
+            }
+        }
+        val editor = onNodeWithText("ab")
+        editor.performClick().performKeyInput { pressKey(Key.Tab) }
+        editor.assertIsFocused()
+        onNodeWithText("补全内容不符合输入格式").assertExists()
+        editor.performKeyInput { pressKey(Key.Tab) }
+        onNodeWithText("next").assertIsFocused()
+    }
 }

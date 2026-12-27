@@ -88,3 +88,8 @@ val shadowColor = gray4Dark
 val cardColor = gray6Light
 internal val hoverBackgroundColor = gray5Light
 internal val uncheckedControlColor = gray4Light
+
+// 功能色与系统原色独立，避免文字、图标和装饰线被一起替换。
+val controlOutline = Color(0xFF818188)
+val controlAccent = Color(0xFF0063C5)
+val errorLabel = Color(0xFFBE2531)

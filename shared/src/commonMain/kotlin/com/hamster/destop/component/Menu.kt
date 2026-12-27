@@ -24,10 +24,9 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.*
-import component.shared.generated.resources.Res
-import component.shared.generated.resources.left_line
-import component.shared.generated.resources.right_line
+import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 private val submenuAction: () -> Unit = {}
 
@@ -84,8 +83,29 @@ fun Menu(
     popupConfig: PopupConfig = PopupConfig(spacing = 4.dp),
     content: @Composable () -> Unit
 ) {
+    ContextMenu(items, modifier, enabled, popupConfig, content = content)
+}
+
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+internal fun ContextMenu(
+    items: List<MenuItem>,
+    modifier: Modifier,
+    enabled: Boolean = true,
+    popupConfig: PopupConfig = PopupConfig(spacing = 4.dp),
+    keyboardOpen: Boolean = false,
+    onOpened: () -> Unit = {},
+    content: @Composable () -> Unit
+) {
     val active = enabled && items.isNotEmpty()
     var session by remember { mutableStateOf<MenuNavigation?>(null) }
+    if (keyboardOpen) {
+        LaunchedEffect(Unit) {
+            if (active) session = MenuNavigation(null, items)
+            onOpened()
+        }
+    }
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     Box(
         modifier
             .onPointerEvent(PointerEventType.Press, PointerEventPass.Initial) { event ->
@@ -120,7 +140,7 @@ fun Menu(
             onDismiss = menu::dismiss,
             consumePointerInputOutside = false,
             positionProvider = provider,
-            onKey = { menu.onKey(it, items) }
+            onKey = { menu.onKey(it, items, rtl) }
         ) {
             DisposableEffect(menu) {
                 onDispose { if (session === menu) session = null }
@@ -130,11 +150,11 @@ fun Menu(
     }
 }
 
-private const val menuTransitionMillis = 220
-
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun MenuPages(menu: MenuNavigation, items: List<MenuItem>) {
+    val menuTransitionMillis = componentStyle.duration(220)
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // 只根据整个面板内的真实鼠标移动切换输入方式，避免滚动和换页抢走键盘高亮。
     AnimatedContent(
         targetState = menu.level,
@@ -145,7 +165,7 @@ private fun MenuPages(menu: MenuNavigation, items: List<MenuItem>) {
             }
             .onPointerEvent(PointerEventType.Scroll, PointerEventPass.Initial) { menu.usingMouse = true },
         transitionSpec = {
-            val direction = if (targetState.depth > initialState.depth) 1 else -1
+            val direction = if ((targetState.depth > initialState.depth) != rtl) 1 else -1
             val enter = slideInHorizontally(tween(menuTransitionMillis)) { direction * it / 4 } +
                 fadeIn(tween(menuTransitionMillis))
             val exit = slideOutHorizontally(tween(menuTransitionMillis)) { -direction * it / 4 } +
@@ -178,6 +198,7 @@ private fun MenuPage(menu: MenuNavigation, page: MenuLevel, root: List<MenuItem>
         }
         MenuRow(
             item = item,
+            back = index == MenuLevel.Back,
             reserveIcon = reserveIcon,
             highlighted = index == highlighted,
             modifier = Modifier
@@ -193,7 +214,7 @@ private fun MenuPage(menu: MenuNavigation, page: MenuLevel, root: List<MenuItem>
     Column {
         if (hasBack) {
             Column(Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) {
-                Entry(MenuLevel.Back, MenuItem("返回", painterResource(Res.drawable.left_line)) {})
+                Entry(MenuLevel.Back, MenuItem(stringResource(Res.string.back), painterResource(Res.drawable.left_line)) {})
                 MenuDivider()
             }
         }
@@ -212,18 +233,19 @@ private fun MenuPage(menu: MenuNavigation, page: MenuLevel, root: List<MenuItem>
 
 @Composable
 private fun MenuDivider() {
-    HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = 1.dp, color = gray4Light)
+    HorizontalDivider(Modifier.padding(vertical = 4.dp), thickness = 1.dp, color = componentStyle.divider)
 }
 
 @Composable
 private fun MenuRow(
     item: MenuItem,
+    back: Boolean,
     reserveIcon: Boolean,
     highlighted: Boolean,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
-    val color = if (item.destructive) redLight else shadowColor
+    val color = if (item.destructive) componentStyle.danger else componentStyle.text
     Row(
         modifier.popupItem(item.enabled, highlighted)
             .focusProperties { canFocus = false }
@@ -236,7 +258,7 @@ private fun MenuRow(
         if (reserveIcon) {
             Box(Modifier.size(18.dp)) {
                 item.icon?.let {
-                    Image(it, null, Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(color))
+                    Image(it, null, if (back) Modifier.fillMaxSize().mirrorForRtl() else Modifier.fillMaxSize(), colorFilter = ColorFilter.tint(color))
                 }
             }
         }
@@ -246,11 +268,11 @@ private fun MenuRow(
         )
         if (item.children != null) {
             Image(
-                painterResource(Res.drawable.right_line), contentDescription = "子菜单",
-                modifier = Modifier.size(18.dp), colorFilter = ColorFilter.tint(color)
+                painterResource(Res.drawable.right_line), contentDescription = stringResource(Res.string.submenu),
+                modifier = Modifier.size(18.dp).mirrorForRtl(), colorFilter = ColorFilter.tint(color)
             )
         } else if (item.shortcut != null) {
-            Shortcut(item.shortcut, backgroundColor = if (highlighted) gray4Light else gray5Light)
+            Shortcut(item.shortcut, backgroundColor = if (highlighted) componentStyle.pressed else componentStyle.track)
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.unit.LayoutDirection
+import com.hamster.destop.component.parameter.componentStyle
 
 /** 相对布局起始边的位置，和 horizontalScroll 的滚动方向一致。 */
 internal data class TabBounds(val start: Int, val width: Int)
@@ -27,7 +28,8 @@ internal fun tabBounds(widths: List<Int>, minimumWidth: Int, equalWidth: Boolean
 @Composable
 internal fun RevealSelectedTab(bounds: TabBounds?, scroll: ScrollState) {
     val viewport = scroll.viewportSize
-    LaunchedEffect(bounds, viewport, scroll.maxValue) {
+    val reduced = componentStyle.reduceMotion
+    LaunchedEffect(bounds, viewport, scroll.maxValue, reduced) {
         if (bounds == null || viewport <= 0 || scroll.maxValue == Int.MAX_VALUE) return@LaunchedEffect
         val end = bounds.start + bounds.width
         val target = when {
@@ -35,7 +37,8 @@ internal fun RevealSelectedTab(bounds: TabBounds?, scroll: ScrollState) {
             end > scroll.value + viewport -> end - viewport
             else -> return@LaunchedEffect
         }
-        scroll.animateScrollTo(target.coerceIn(0, scroll.maxValue))
+        val offset = target.coerceIn(0, scroll.maxValue)
+        if (reduced) scroll.scrollTo(offset) else scroll.animateScrollTo(offset)
     }
 }
 

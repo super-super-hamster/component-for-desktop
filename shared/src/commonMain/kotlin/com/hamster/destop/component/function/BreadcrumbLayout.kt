@@ -26,3 +26,28 @@ internal class BreadcrumbLayout(private val pathCount: Int, maxVisibleItems: Int
 
     fun positionFromEnd(index: Int): Int = pathCount - index
 }
+
+/** 先尝试完整路径。容纳不下时保留末项，再依次尝试根与最近的父级。 */
+internal fun breadcrumbLimit(
+    count: Int, limit: Int, available: Int, arrow: Int, overflow: Int, width: (Int) -> Int
+): Int {
+    if (count <= 1) return count
+    val max = if (limit == 0) count else minOf(limit, count)
+    var used = width(count - 1)
+    if (max == count) {
+        var full = used
+        for (i in 0 until count - 1) {
+            full += arrow + width(i)
+            if (full > available) break
+        }
+        if (full <= available) return count
+    }
+    used += arrow + overflow
+    var visible = 1
+    while (visible < max && visible < count - 1) {
+        used += arrow + width(if (visible == 1) 0 else count - visible)
+        if (used > available) break
+        visible++
+    }
+    return visible
+}

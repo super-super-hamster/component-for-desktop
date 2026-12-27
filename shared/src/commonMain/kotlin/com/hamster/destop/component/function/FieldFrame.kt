@@ -14,8 +14,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -27,6 +31,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.parameter.FieldColors
+import component.shared.generated.resources.*
+import org.jetbrains.compose.resources.stringResource
 
 internal data class FieldConfig(
     val shape: Shape,
@@ -59,8 +65,10 @@ internal fun FieldFrame(
     var focused by remember { mutableStateOf(false) }
     val colors = field.colors
     val message = localError ?: field.errorText?.takeIf { it.isNotBlank() }
+    val inputError = stringResource(Res.string.input_error)
     val invalid = field.isError || message != null
     // 关闭面板或退出数字编辑后，保留键盘焦点，下一次交互再高亮。
+    var keyboardFocus by remember { mutableStateOf(false) }
     var showFocus by remember(interactionActive) { mutableStateOf(false) }
     val active = interactionActive || (focused && showFocus)
     val border = when {
@@ -81,12 +89,16 @@ internal fun FieldFrame(
                 .onFocusChanged {
                     if (focused != it.hasFocus) {
                         focused = it.hasFocus
+                        if (!focused) keyboardFocus = false
                         showFocus = focused && !restoringFocus
                         onFocusChange(focused)
                     }
                 }
                 .onPreviewKeyEvent {
-                    if (it.type == KeyEventType.KeyDown) showFocus = true
+                    if (it.type == KeyEventType.KeyDown) {
+                        keyboardFocus = true
+                        showFocus = true
+                    }
                     false
                 }
                 .pointerInput(interactionActive) {
@@ -94,6 +106,7 @@ internal fun FieldFrame(
                         while (true) {
                             if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) {
                                 showFocus = true
+                                keyboardFocus = false
                             }
                         }
                     }
@@ -101,11 +114,20 @@ internal fun FieldFrame(
                 .focusGroup()
                 .semantics {
                     field.title?.let { contentDescription = it }
-                    if (invalid) error(message ?: "输入有误")
+                    if (invalid) error(message ?: inputError)
                     if (!field.enabled) disabled()
                 }
                 .clip(field.shape)
                 .background(colors.backgroundColor)
+                .drawWithContent {
+                    drawContent()
+                    if (focused && (invalid || (!active && keyboardFocus)) && size.minDimension > 10.dp.toPx()) {
+                        inset(3.dp.toPx()) {
+                            drawOutline(field.shape.createOutline(size, layoutDirection, this),
+                                colors.focusedBorderColor, style = Stroke(1.dp.toPx()))
+                        }
+                    }
+                }
                 .border(if (active || invalid) 2.dp else 1.dp, border, field.shape),
             propagateMinConstraints = true
         ) {
@@ -118,7 +140,7 @@ internal fun FieldFrame(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Text(
                     help.orEmpty(), modifier = Modifier.weight(1f),
-                    color = if (message != null) colors.errorBorderColor else colors.hintColor,
+                    color = if (message != null) colors.errorTextColor else colors.hintColor,
                     style = MaterialTheme.typography.labelSmall
                 )
                 if (counter != null) Text(counter, color = colors.hintColor, style = MaterialTheme.typography.labelSmall)
@@ -139,7 +161,7 @@ internal fun FieldActionButton(
 ) {
     Box(
         modifier.heightIn(min = field.size.height)
-            .noRippleClickable(enabled = enabled, onClick = onClick)
+            .actionFeedback(enabled = enabled, row = true, onClick = onClick)
             .semantics { contentDescription = description }
             .alpha(if (enabled) 1f else disabledAlpha),
         contentAlignment = Alignment.Center

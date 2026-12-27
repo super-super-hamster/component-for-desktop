@@ -21,6 +21,7 @@ fun Popover(
     anchor: @Composable (open: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     popupConfig: PopupConfig = PopupConfig(),
+    showArrow: Boolean = false,
     content: @Composable PopoverScope.() -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -29,6 +30,7 @@ fun Popover(
         onDismissRequest = { expanded = false },
         modifier = modifier,
         popupConfig = popupConfig,
+        showArrow = showArrow,
         anchor = { anchor { expanded = true } },
         content = content
     )
@@ -41,6 +43,7 @@ fun Popover(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     popupConfig: PopupConfig = PopupConfig(),
+    showArrow: Boolean = false,
     anchor: @Composable () -> Unit,
     content: @Composable PopoverScope.() -> Unit
 ) {
@@ -49,7 +52,8 @@ fun Popover(
         anchor()
         AnchoredPanel(
             expanded = expanded,
-            config = popupConfig,
+            config = if (showArrow) popupConfig.copy(spacing = popupConfig.spacing + 8.dp) else popupConfig,
+            showArrow = showArrow,
             defaultSize = PopupSize(280.dp),
             onDismiss = scope.dismiss
         ) {

@@ -3,10 +3,8 @@ package com.hamster.destop.component
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -16,7 +14,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.parameter.PopupSize
 import component.shared.generated.resources.Res
 import io.github.alexzhirkevich.compottie.LocalLottieCache
 import io.github.alexzhirkevich.compottie.LottieCompositionCache
@@ -183,7 +180,8 @@ class InputTest {
             mainClock.advanceTimeBy(224)
             assertTrue(eraserEdge() > resting + 1)
             mainClock.advanceTimeBy(608)
-            assertEquals(resting.toFloat(), eraserEdge().toFloat(), 1f)
+            val empty = clear.captureToImage().toPixelMap()
+            for (x in 6 until empty.width - 6) assertTrue(empty[x, empty.height / 2].red > 0.7f)
         }
         runOnIdle { assertEquals(listOf("", "再次输入", ""), changes) }
     }

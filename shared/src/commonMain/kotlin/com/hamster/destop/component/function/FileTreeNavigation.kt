@@ -33,6 +33,28 @@ internal class FileTreeIndex(private val roots: List<FileTreeNode>) {
 
     operator fun get(id: String) = entries[id]
 
+    /** 选中项可以暂时不可见，键盘从最外层折叠的祖先继续。 */
+    fun visibleId(id: String?, expanded: Set<String>): String? {
+        var entry = entries[id] ?: return null
+        var current = id
+        while (entry.parent != null) {
+            entry = entry.parent
+            if (entry.node.id !in expanded) current = entry.node.id
+        }
+        return current
+    }
+
+    fun branch(id: String): Set<String> = buildSet {
+        val pending = ArrayDeque<FileTreeNode>()
+        pending.addLast(entries[id]?.node ?: return@buildSet)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (node.id !in folders) continue
+            add(node.id)
+            node.children?.let { pending.addAll(it) }
+        }
+    }
+
     fun visible(expanded: Set<String>): List<TreeEntry> = buildList {
         val pending = ArrayDeque<Iterator<FileTreeNode>>()
         pending.addLast(roots.iterator())
@@ -68,24 +90,28 @@ internal suspend fun LazyListState.scrollToTreeNode(rows: List<TreeEntry>, id: S
 internal fun FileTreeState.handleTreeKey(
     event: KeyEvent,
     rows: List<TreeEntry>,
+    currentId: String?,
+    rtl: Boolean,
     toggleFolder: (FileTreeNode) -> Unit,
     openFile: (FileTreeNode) -> Unit
 ): Boolean {
     if (event.type != KeyEventType.KeyDown) return false
     val key = event.key
-    val current = rows.indexOfFirst { it.node.id == selectedId }
+    val current = rows.indexOfFirst { it.node.id == currentId }
     fun move(indices: IntProgression) {
         val target = indices.firstOrNull { rows[it].node.enabled } ?: return
         selectAndScroll(rows[target].node.id)
     }
     when (key) {
         Key.DirectionDown -> move(current + 1..rows.lastIndex)
+        Key.MoveHome -> move(rows.indices)
+        Key.MoveEnd -> move(rows.lastIndex downTo 0)
         Key.DirectionUp -> move((if (current < 0) rows.lastIndex else current - 1) downTo 0)
         else -> {
             val entry = rows.getOrNull(current) ?: return false
             val node = entry.node
             when {
-                key == Key.DirectionRight -> {
+                key == (if (rtl) Key.DirectionLeft else Key.DirectionRight) -> {
                     if (node.id !in expandedIds) {
                         if (entry.expandable) toggleFolder(node)
                     } else {
@@ -93,7 +119,7 @@ internal fun FileTreeState.handleTreeKey(
                         if (child != null) selectAndScroll(child.id)
                     }
                 }
-                key == Key.DirectionLeft -> {
+                key == (if (rtl) Key.DirectionRight else Key.DirectionLeft) -> {
                     if (node.id in expandedIds) toggleFolder(node)
                     else entry.parent?.let { selectAndScroll(it.node.id) }
                 }

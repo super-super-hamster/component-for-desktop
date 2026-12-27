@@ -98,13 +98,18 @@ internal class MenuNavigation(val point: IntOffset?, root: List<MenuItem>) {
         }
     }
 
-    fun onKey(event: KeyEvent, root: List<MenuItem>): Boolean {
+    fun onKey(event: KeyEvent, root: List<MenuItem>, rtl: Boolean = false): Boolean {
         if (!expanded) return false
         usingMouse = false
         val page = level
         val items = page.items(root)
         val navigation = page.navigation(items)
-        return when (event.key) {
+        val key = when {
+            rtl && event.key == Key.DirectionLeft -> Key.DirectionRight
+            rtl && event.key == Key.DirectionRight -> Key.DirectionLeft
+            else -> event.key
+        }
+        return when (key) {
             Key.Escape, Key.DirectionLeft -> back()
             Key.DirectionRight -> {
                 val index = navigation.current

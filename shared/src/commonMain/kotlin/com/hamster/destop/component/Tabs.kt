@@ -15,9 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -30,10 +32,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.ComponentOpacity
-import com.hamster.destop.component.parameter.gray5Light
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
 
 class TabsScope internal constructor() {
@@ -56,12 +60,13 @@ fun Tabs(
     modifier: Modifier = Modifier,
     shape: Shape = squircleShapeSmall,
     indicatorShape: Shape = shape,
-    height: Dp = 40.dp,
-    backgroundColor: Color = gray5Light,
-    indicatorColor: Color = Color.White,
-    unselectedAlpha: Float = ComponentOpacity.UnselectedTab,
+    height: Dp = with(LocalDensity.current) { maxOf(40.dp, 24.sp.toDp() + 14.dp) },
+    backgroundColor: Color = componentStyle.track,
+    indicatorColor: Color = if (componentStyle.dark) componentStyle.pressed else Color.White,
+    unselectedAlpha: Float = if (componentStyle.highContrast) 1f else 0.78f,
     equalWidth: Boolean = true,
     enabled: Boolean = true,
+    selectOnFocus: Boolean = true,
     content: TabsScope.() -> Unit
 ) {
     require(unselectedAlpha in 0f..1f) { "unselectedAlpha 必须在 0 到 1 之间" }
@@ -76,7 +81,20 @@ fun Tabs(
 
     BoxWithConstraints(
         modifier.height(height).controlOpacity(enabled).clip(shape).background(backgroundColor)
-            .padding(4.dp).horizontalScroll(scroll, enabled = enabled).selectableGroup()
+            .padding(4.dp)
+            .drawWithContent {
+                drawContent()
+                val fade = minOf(size.width / 4, 14.dp.toPx())
+                val rtl = direction == LayoutDirection.Rtl
+                val clear = backgroundColor.copy(alpha = 0f)
+                if (if (rtl) scroll.canScrollForward else scroll.canScrollBackward) {
+                    drawRect(Brush.horizontalGradient(listOf(backgroundColor, clear), 0f, fade))
+                }
+                if (if (rtl) scroll.canScrollBackward else scroll.canScrollForward) {
+                    drawRect(Brush.horizontalGradient(listOf(clear, backgroundColor), size.width - fade, size.width))
+                }
+            }
+            .horizontalScroll(scroll, enabled = enabled).selectableGroup()
     ) {
         val natural = widths.map { it.intValue }
         val bounds = tabBounds(natural, constraints.minWidth, equalWidth)
@@ -95,10 +113,10 @@ fun Tabs(
                     targetValue = when {
                         !entry.enabled -> ComponentOpacity.DisabledTab
                         isSelected -> 1f
-                        hovered -> maxOf(unselectedAlpha, ComponentOpacity.HoveredTab)
+                        hovered -> maxOf((unselectedAlpha + 0.15f).coerceAtMost(1f), ComponentOpacity.HoveredTab)
                         else -> unselectedAlpha
                     },
-                    animationSpec = tween(180),
+                    animationSpec = tween(componentStyle.duration(180)),
                     label = "TabContentAlpha"
                 )
                 Box(
@@ -112,10 +130,11 @@ fun Tabs(
                                 ?: return@onPreviewKeyEvent false
                             if (next != index) {
                                 focus[next].requestFocus()
-                                if (next != selectedIndex) onTabSelected(next)
+                                if (selectOnFocus && next != selectedIndex) onTabSelected(next)
                             }
                             true
                         }
+                        .controlFeedback(interactions, available, indicatorShape)
                         .selectable(
                             selected = isSelected,
                             enabled = available,
@@ -144,7 +163,7 @@ private fun TabIndicator(bounds: TabBounds, shape: Shape, color: Color, modifier
     // 用同一弹簧同时驱动起点和宽度，连续切换时保留当前速度。
     val frame by animateIntOffsetAsState(
         targetValue = IntOffset(bounds.start, bounds.width),
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = 450f),
+        animationSpec = if (componentStyle.reduceMotion) tween(0) else spring(dampingRatio = 0.65f, stiffness = 450f),
         label = "TabIndicator"
     )
     Box(

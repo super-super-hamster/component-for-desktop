@@ -7,6 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -14,19 +15,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.PopupConfig
 import com.hamster.destop.component.parameter.PopupSize
-import com.hamster.destop.component.parameter.hoverBackgroundColor
-import com.hamster.destop.component.parameter.shadowColor
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
-import component.shared.generated.resources.Res
-import component.shared.generated.resources.right_line
+import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * [onPathClick] 返回在完整路径中从末尾开始计数的位置，当前项为 1。路径由调用方更新。
@@ -39,41 +43,70 @@ fun Breadcrumb(
     modifier: Modifier = Modifier,
     maxVisibleItems: Int = 0,
     enabled: Boolean = true,
-    textColor: Color = shadowColor,
-    currentTextColor: Color = textColor,
+    textColor: Color = componentStyle.secondary,
+    currentTextColor: Color = if (textColor == componentStyle.secondary) componentStyle.text else textColor,
     backgroundColor: Color = Color.Transparent,
-    hoverColor: Color = hoverBackgroundColor,
+    hoverColor: Color = componentStyle.hover,
     fontSize: TextUnit = 14.sp,
     iconSize: Dp = 16.dp,
     contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
     maxItemWidth: Dp = Dp.Unspecified,
     popupConfig: PopupConfig = PopupConfig(),
+    fitWidth: Boolean = false,
+    tooltipOnlyWhenTruncated: Boolean = false,
 ) {
-    val layout = remember(paths.size, maxVisibleItems) { BreadcrumbLayout(paths.size, maxVisibleItems) }
+    require(maxVisibleItems >= 0)
     if (paths.isEmpty()) return
 
     val style = BreadcrumbStyle(textColor, backgroundColor, hoverColor, fontSize, contentPadding)
     val arrow = painterResource(Res.drawable.right_line)
-    Row(
-        modifier = modifier.controlOpacity(enabled)
-            .horizontalScroll(rememberScrollState(), enabled = enabled),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        layout.visible.forEachIndexed { slot, index ->
-            if (slot > 0) Image(arrow, contentDescription = null, modifier = Modifier.size(iconSize))
-            if (index == null) {
-                BreadcrumbOverflow(paths.toList(), layout.hidden, enabled, style, popupConfig) {
-                    onPathClick(layout.positionFromEnd(it))
+    BoxWithConstraints(modifier.controlOpacity(enabled), propagateMinConstraints = true) {
+        val limit = if (fitWidth && constraints.hasBoundedWidth) {
+            val density = LocalDensity.current
+            val direction = LocalLayoutDirection.current
+            val measure = rememberTextMeasurer()
+            val label = LocalTextStyle.current.copy(fontSize = fontSize)
+            with(density) {
+                val padding = contentPadding.calculateLeftPadding(direction).roundToPx() +
+                    contentPadding.calculateRightPadding(direction).roundToPx()
+                fun width(text: String, current: Boolean = false): Int {
+                    val font = if (current) label.copy(fontWeight = FontWeight.SemiBold) else label
+                    val natural = measure.measure(text, style = font, maxLines = 1).size.width + padding
+                    return if (maxItemWidth.isSpecified) minOf(natural, maxItemWidth.roundToPx()) else natural
                 }
-            } else {
-                BreadcrumbEntry(
-                    label = paths[index],
-                    style = style,
-                    enabled = enabled,
-                    modifier = Modifier.widthIn(max = maxItemWidth),
+                breadcrumbLimit(paths.size, maxVisibleItems, constraints.maxWidth, iconSize.roundToPx(), width("…")) {
+                    width(paths[it], it == paths.lastIndex)
+                }
+            }
+        } else maxVisibleItems
+        val layout = remember(paths.size, limit) { BreadcrumbLayout(paths.size, limit) }
+        val scroll = rememberScrollState()
+        LaunchedEffect(fitWidth, scroll.maxValue, paths) {
+            if (fitWidth && scroll.maxValue != Int.MAX_VALUE) scroll.scrollTo(scroll.maxValue)
+        }
+        Row(
+            modifier = Modifier
+                .horizontalScroll(scroll, enabled = enabled),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            layout.visible.forEachIndexed { slot, index ->
+                if (slot > 0) Image(arrow, contentDescription = null, modifier = Modifier.size(iconSize).mirrorForRtl(), colorFilter = componentStyle.iconFilter)
+                if (index == null) {
+                    BreadcrumbOverflow(paths.toList(), layout.hidden, enabled, style, popupConfig) {
+                        onPathClick(layout.positionFromEnd(it))
+                    }
+                } else {
+                    BreadcrumbEntry(
+                        label = paths[index],
+                        style = style,
+                        enabled = enabled,
+                        modifier = Modifier.widthIn(max = maxItemWidth),
+                        current = index == paths.lastIndex,
+                    onlyTruncated = tooltipOnlyWhenTruncated,
                     color = if (index == paths.lastIndex) currentTextColor else textColor,
-                    onClick = { onPathClick(layout.positionFromEnd(index)) }
-                )
+                        onClick = { onPathClick(layout.positionFromEnd(index)) }
+                    )
+                }
             }
         }
     }
@@ -96,11 +129,14 @@ private fun BreadcrumbEntry(
     color: Color = style.textColor,
     highlighted: Boolean = false,
     showTooltip: Boolean = true,
+    current: Boolean = false,
+    onlyTruncated: Boolean = false,
     onClick: () -> Unit
 ) {
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
-    Tooltip(text = label, enabled = enabled && showTooltip) {
+    var truncated by remember(label) { mutableStateOf(false) }
+    Tooltip(text = label, enabled = enabled && showTooltip && (!onlyTruncated || truncated)) {
         Text(
             text = label,
             modifier = modifier.clip(squircleShapeSmall)
@@ -109,6 +145,8 @@ private fun BreadcrumbEntry(
                 .padding(style.padding),
             color = color,
             fontSize = style.fontSize,
+            fontWeight = if (current) FontWeight.SemiBold else null,
+            onTextLayout = { truncated = it.hasVisualOverflow },
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -125,6 +163,7 @@ private fun BreadcrumbOverflow(
     onChoose: (Int) -> Unit
 ) {
     var expanded by remember(paths, hidden, enabled) { mutableStateOf(false) }
+    val description = stringResource(Res.string.hidden_paths)
     val indices = remember(hidden) { hidden.toList() }
     val navigation = rememberPopupNavigation(indices, key = { it }, resetKey = paths)
 
@@ -141,7 +180,7 @@ private fun BreadcrumbOverflow(
             enabled = enabled,
             highlighted = expanded,
             showTooltip = false,
-            modifier = Modifier.semantics { contentDescription = "折叠路径" }
+            modifier = Modifier.semantics { contentDescription = description }
                 .onPreviewKeyEvent { event ->
                     if (!enabled || event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     if (event.key != Key.DirectionDown && event.key != Key.DirectionUp) return@onPreviewKeyEvent false

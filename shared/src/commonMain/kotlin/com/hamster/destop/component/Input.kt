@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
@@ -54,9 +55,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hamster.destop.component.function.*
 import com.hamster.destop.component.parameter.*
-import component.shared.generated.resources.Res
-import component.shared.generated.resources.search_line
+import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * [isPassword] 开启时使用单行输入，默认显示星号，值和提交回调仍使用原文。
@@ -76,7 +77,7 @@ fun Input(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
+    colors: FieldColors = componentStyle.fields(),
     hint: String = "",
     maxLength: Int? = null,
     maxLines: Int = 1,
@@ -118,7 +119,7 @@ fun InputArea(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
+    colors: FieldColors = componentStyle.fields(),
     hint: String = "",
     maxLength: Int? = null,
     maxLines: Int? = null,
@@ -169,19 +170,30 @@ private fun TextEditor(
     val singleLine = isPassword || (!area && maxLines == 1)
     val hasPasswordToggle = isPassword && showPasswordToggle
     var passwordVisible by remember(hasPasswordToggle, field.enabled) { mutableStateOf(false) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(windowFocused) { if (!windowFocused) passwordVisible = false }
     val focus = LocalFocusManager.current
     val editor = remember { TextFieldState(value) }
     val scroll = rememberScrollState()
     val pattern = remember(inputRegex) { inputRegex?.let(::Regex) }
     val suffix = remember(supplementaryText, singleLine) { normalizeLineBreaks(supplementaryText, singleLine) }
     var completedValue by remember(suffix) { mutableStateOf<String?>(null) }
-    val showSuffix = suffix.isNotEmpty() && value.isNotEmpty() && value != completedValue && editor.composition == null
+    var rejected by remember(value, suffix, pattern, maxLength, maxLines) { mutableStateOf(false) }
+    val showSuffix = !isPassword && !rejected && suffix.isNotEmpty() && value.isNotEmpty() && value != completedValue && editor.composition == null
     val notifyChange by rememberUpdatedState(onValueChange)
     var lastNotified by remember { mutableStateOf(value) }
-    var warning by remember(value, maxLength, maxLines, pattern) { mutableStateOf<String?>(null) }
+    var warning by remember(value, suffix, maxLength, maxLines, pattern) { mutableStateOf<String?>(null) }
+
+    val rejectedMessage = stringResource(Res.string.invalid_completion)
+    val tooLong = maxLength?.let { stringResource(Res.string.max_characters, it) }
+    val tooManyLines = maxLines?.let { stringResource(Res.string.max_lines, it) }
 
     fun accepts(before: String, after: String): Boolean {
-        warning = limitError(before, after, maxLength, maxLines)
+        warning = when (limitError(before, after, maxLength, maxLines)) {
+            TextLimit.Length -> tooLong
+            TextLimit.Lines -> tooManyLines
+            null -> null
+        }
         return warning == null && (after.isEmpty() || pattern == null || pattern.matches(after))
     }
 
@@ -222,7 +234,10 @@ private fun TextEditor(
             (maxLength?.let { " / $it" } ?: "")
     }
     FieldFrame(
-        field, modifier, interactionActive, localError = warning, counter = count, onFocusChange = onFocusChange
+        field, modifier, interactionActive, localError = warning, counter = count, onFocusChange = { focused ->
+            if (!focused) passwordVisible = false
+            onFocusChange(focused)
+        }
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             leadingContent?.invoke()
@@ -244,6 +259,9 @@ private fun TextEditor(
                                 if (accepts(before, after)) {
                                     completedValue = after
                                     editor.setTextAndPlaceCursorAtEnd(after)
+                                } else {
+                                    rejected = true
+                                    if (warning == null) warning = rejectedMessage
                                 }
                             } else {
                                 focus.moveFocus(if (event.isShiftPressed) FocusDirection.Previous else FocusDirection.Next)
@@ -317,10 +335,11 @@ private fun TextEditor(
             if (hasPasswordToggle || showClearButton) {
                 val position = if (area) Modifier.align(Alignment.Top).padding(top = 4.dp) else Modifier
                 if (hasPasswordToggle) {
+                    val label = stringResource(if (passwordVisible) Res.string.hide_password else Res.string.show_password)
                     IconButton(
                         enabled = field.enabled,
                         modifier = position.padding(end = 4.dp).semantics {
-                            contentDescription = if (passwordVisible) "隐藏密码" else "显示密码"
+                            contentDescription = label
                         },
                         size = minOf(32.dp, field.size.height),
                         onClick = {
@@ -341,23 +360,31 @@ private fun TextEditor(
 }
 
 @Composable
-private fun FieldClearButton(
+internal fun FieldClearButton(
     field: FieldConfig,
     hasValue: Boolean,
     modifier: Modifier = Modifier,
     onClear: () -> Unit
 ) {
+    val label = stringResource(Res.string.clear_text)
     var clearCount by remember { mutableIntStateOf(0) }
+    var clearing by remember { mutableStateOf(false) }
+    val duration = componentStyle.duration(LottieIcons.Eraser.durationMillis)
+    LaunchedEffect(clearCount, duration) {
+        if (clearCount > 0 && duration > 0) kotlinx.coroutines.delay(duration.toLong())
+        clearing = false
+    }
     IconButton(
         enabled = field.editable && hasValue,
         modifier = modifier.padding(end = 4.dp).focusProperties { canFocus = false }
-            .semantics { contentDescription = "清除内容" },
+            .semantics { contentDescription = label },
         size = minOf(32.dp, field.size.height),
         onClick = {
+            clearing = duration > 0
             clearCount++
             onClear()
         }
-    ) { LottieIcon(LottieIcons.Eraser, playCount = clearCount) }
+    ) { if (hasValue || clearing) LottieIcon(LottieIcons.Eraser, playCount = if (clearing) clearCount else 0) }
 }
 
 /**
@@ -378,12 +405,12 @@ fun ShortcutInput(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
-    hint: String = "点击录制快捷键",
+    colors: FieldColors = componentStyle.fields(),
+    hint: String = stringResource(Res.string.shortcut_hint),
     showClearButton: Boolean = true,
     defaultValue: String? = null,
     isConflict: (String) -> Boolean = { false },
-    conflictText: String = "快捷键已被占用"
+    conflictText: String = stringResource(Res.string.shortcut_conflict)
 ) {
     val field = FieldConfig(shape, size, title, enabled, readOnly, isError, errorText, supportingText, colors)
     val requester = remember { FocusRequester() }
@@ -443,11 +470,11 @@ fun ShortcutInput(
                 val displayed = if (recording) preview else value
                 if (displayed.isBlank()) {
                     Text(
-                        if (recording) "请按下快捷键" else hint,
+                        if (recording) stringResource(Res.string.shortcut_prompt) else hint,
                         color = colors.hintColor, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 } else {
-                    Shortcut(displayed, Modifier.horizontalScroll(rememberScrollState()), textColor = colors.textColor)
+                    Shortcut(displayed, Modifier.padding(vertical = 4.dp), textColor = colors.textColor)
                 }
             }
             if (defaultValue != null) {
@@ -455,9 +482,9 @@ fun ShortcutInput(
                     onClick = { commit(defaultValue) },
                     enabled = field.editable && value != defaultValue,
                     backgroundColor = Color.Transparent,
-                    hoverColor = hoverBackgroundColor,
+                    hoverColor = componentStyle.hover,
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                ) { Text("恢复默认", color = colors.textColor, style = MaterialTheme.typography.labelSmall) }
+                ) { Text(stringResource(Res.string.restore_default), color = colors.textColor, style = MaterialTheme.typography.labelSmall) }
             }
             if (showClearButton) {
                 FieldClearButton(field, value.isNotEmpty()) { commit("") }
@@ -484,10 +511,15 @@ fun InputOTP(
     enabled: Boolean = true,
     cellSize: Dp = 40.dp,
     spacing: Dp = 8.dp,
-    colors: FieldColors = FieldDefaults.colors(backgroundColor = gray5Light)
+    colors: FieldColors = componentStyle.fields().copy(
+        backgroundColor = componentStyle.track, focusedBorderColor = componentStyle.accent,
+        errorBorderColor = componentStyle.danger
+    ),
+    errorText: String? = null
 ) {
     require(length > 0) { "length 必须为正数" }
     require(cellSize > 0.dp && spacing >= 0.dp) { "方块尺寸必须为正数，间距不能为负数" }
+    val invalid = isError || !errorText.isNullOrBlank()
     val filter = remember(length, inputType) { otpFilter(length, inputType) }
     val initial = remember(value, length, inputType) {
         splitCharacters(value).filter { inputType.accepts(it) }.take(length).joinToString("")
@@ -510,10 +542,15 @@ fun InputOTP(
 
     val requester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
+    val filled = stringResource(Res.string.otp_filled, characterCount(initial), length)
+    val errorMessage = errorText?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.otp_error)
     val fieldModifier = modifier.controlOpacity(enabled)
         .focusRequester(requester)
         .onFocusChanged { focused = it.isFocused }
-        .semantics { if (isError) error("验证码有误") }
+        .semantics {
+            stateDescription = filled
+            if (invalid) error(errorMessage)
+        }
     val keyboard = KeyboardOptions(
         keyboardType = when {
             inputType == OTPInputType.Digits && isPassword -> KeyboardType.NumberPassword
@@ -539,7 +576,7 @@ fun InputOTP(
                     val bringIntoView = remember { BringIntoViewRequester() }
                     LaunchedEffect(active) { if (active) bringIntoView.bringIntoView() }
                     val border = when {
-                        isError -> colors.errorBorderColor
+                        invalid -> colors.errorBorderColor
                         active -> colors.focusedBorderColor
                         else -> Color.Transparent
                     }
@@ -557,6 +594,10 @@ fun InputOTP(
                             },
                         contentAlignment = Alignment.Center
                     ) {
+                        if (active && invalid) {
+                            Spacer(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
+                                .fillMaxWidth(0.42f).height(2.dp).background(colors.textColor))
+                        }
                         characters.getOrNull(index)?.let { character ->
                             Text(
                                 if (isPassword) "*" else character,
@@ -569,20 +610,23 @@ fun InputOTP(
             }
         }
     }
-    if (isPassword) {
-        BasicSecureTextField(
-            state = editor, modifier = fieldModifier, enabled = enabled,
-            inputTransformation = filter, keyboardOptions = keyboard,
-            cursorBrush = SolidColor(Color.Transparent), decorator = decorator,
-            textObfuscationMode = TextObfuscationMode.Hidden, textObfuscationCharacter = '*'
-        )
-    } else {
-        BasicTextField(
-            state = editor, modifier = fieldModifier, enabled = enabled,
-            inputTransformation = filter, keyboardOptions = keyboard,
-            cursorBrush = SolidColor(Color.Transparent), decorator = decorator,
-            lineLimits = TextFieldLineLimits.SingleLine
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (isPassword) {
+            BasicSecureTextField(
+                state = editor, modifier = fieldModifier, enabled = enabled,
+                inputTransformation = filter, keyboardOptions = keyboard,
+                cursorBrush = SolidColor(Color.Transparent), decorator = decorator,
+                textObfuscationMode = TextObfuscationMode.Hidden, textObfuscationCharacter = '*'
+            )
+        } else {
+            BasicTextField(
+                state = editor, modifier = fieldModifier, enabled = enabled,
+                inputTransformation = filter, keyboardOptions = keyboard,
+                cursorBrush = SolidColor(Color.Transparent), decorator = decorator,
+                lineLimits = TextFieldLineLimits.SingleLine
+            )
+        }
+        if (!errorText.isNullOrBlank()) Text(errorText, color = colors.errorTextColor, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -643,8 +687,8 @@ fun <T : Any> SearchInput(
     isError: Boolean = false,
     errorText: String? = null,
     supportingText: String? = null,
-    colors: FieldColors = FieldDefaults.colors(),
-    hint: String = "请输入关键词",
+    colors: FieldColors = componentStyle.fields(),
+    hint: String = stringResource(Res.string.search_hint),
     maxLength: Int? = null,
     showCounter: Boolean = false,
     resultKey: (T) -> Any = { it },
@@ -725,7 +769,7 @@ fun <T : Any> SearchInput(
         leadingContent = {
             FieldActionButton(
                 field = field,
-                description = "搜索",
+                description = stringResource(Res.string.search_action),
                 enabled = canSearch,
                 disabledAlpha = ComponentOpacity.DisabledSearchAction,
                 onClick = { search() }
@@ -734,6 +778,7 @@ fun <T : Any> SearchInput(
                     if (searchButtonContent != null) searchButtonContent()
                     else Image(
                         painter = painterResource(Res.drawable.search_line),
+                        colorFilter = componentStyle.iconFilter,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -745,15 +790,19 @@ fun <T : Any> SearchInput(
             AnchoredPanel(expanded, popupConfig, { dismiss() }, defaultShape = shape, focusable = false) {
                 val message = when {
                     !matches -> null
-                    state is SearchState.Loading -> "搜索中…"
+                    state is SearchState.Loading -> stringResource(Res.string.search_loading)
                     state is SearchState.Error -> state.message
-                    results.items.isEmpty() -> "未找到匹配结果"
+                    results.items.isEmpty() -> stringResource(Res.string.search_empty)
                     else -> null
                 }
-                PopupList(index) {
+                val count = message ?: stringResource(Res.string.search_count, results.items.size)
+                PopupList(index, Modifier.semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    stateDescription = count
+                }) {
                     if (message != null) item {
                         Text(message, modifier = Modifier.padding(10.dp),
-                            color = if (state is SearchState.Error) colors.errorBorderColor else colors.textColor)
+                            color = if (state is SearchState.Error) colors.errorTextColor else colors.textColor)
                     }
                     itemsIndexed(results.items, key = { _, item -> resultKey(item) }) { i, item ->
                         if (i in results.groupStarts) {
@@ -788,9 +837,9 @@ private fun SearchGroupTitle(title: String) {
         text = title,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp)
             .semantics { heading() },
-        color = grayLight,
+        color = componentStyle.secondary,
         fontSize = 12.sp,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
     )
@@ -817,7 +866,7 @@ fun SearchResultItem(
             Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
             if (subtitle != null) {
                 Text(subtitle, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall,
-                    color = FieldDefaults.colors().hintColor)
+                    color = componentStyle.fields().hintColor)
             }
         }
         trailingContent?.invoke()

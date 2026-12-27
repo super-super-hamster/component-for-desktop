@@ -19,21 +19,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hamster.destop.component.function.actionFeedback
 import com.hamster.destop.component.function.controlOpacity
-import com.hamster.destop.component.function.noRippleClickable
-import com.hamster.destop.component.parameter.FieldDefaults
+import com.hamster.destop.component.function.mirrorForRtl
+import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
-import component.shared.generated.resources.Res
-import component.shared.generated.resources.right_line
+import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun ClickItem(
@@ -41,9 +44,10 @@ fun ClickItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     icon: Painter? = null,
-    description: String? = null
+    description: String? = null,
+    iconFilter: ColorFilter? = null
 ) {
-    ArrowItemRow(title, icon, description, modifier.clip(squircleShapeSmall), onClick)
+    ArrowItemRow(title, icon, description, modifier.clip(squircleShapeSmall), onClick, iconFilter = iconFilter)
 }
 
 /** [expanded] 由调用方控制。只有标题行触发展开和折叠，[content] 在分隔线下方独立交互。 */
@@ -55,28 +59,31 @@ fun FoldItem(
     modifier: Modifier = Modifier,
     icon: Painter? = null,
     description: String? = null,
+    iconFilter: ColorFilter? = null,
     content: @Composable () -> Unit
 ) {
+    val expansion = stringResource(if (expanded) Res.string.expanded else Res.string.collapsed)
     Column(modifier.fillMaxWidth().clip(squircleShapeSmall)) {
         ArrowItemRow(
             title, icon, description,
             modifier = Modifier.semantics {
-                stateDescription = if (expanded) "已展开" else "已折叠"
+                stateDescription = expansion
                 if (expanded) collapse { onExpandedChange(false); true }
                 else expand { onExpandedChange(true); true }
             },
             onClick = { onExpandedChange(!expanded) },
-            expanded = expanded
+            expanded = expanded,
+            iconFilter = iconFilter
         )
         AnimatedVisibility(
             visible = expanded,
-            enter = expandVertically(tween(250), expandFrom = Alignment.Top),
-            exit = shrinkVertically(tween(250), shrinkTowards = Alignment.Top)
+            enter = expandVertically(tween(componentStyle.duration(250)), expandFrom = Alignment.Top),
+            exit = shrinkVertically(tween(componentStyle.duration(250)), shrinkTowards = Alignment.Top)
         ) {
             Column(Modifier.fillMaxWidth()) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 12.dp),
-                    color = FieldDefaults.colors().borderColor
+                    color = componentStyle.divider
                 )
                 content()
             }
@@ -91,16 +98,17 @@ private fun ArrowItemRow(
     description: String?,
     modifier: Modifier,
     onClick: () -> Unit,
-    expanded: Boolean? = null
+    expanded: Boolean? = null,
+    iconFilter: ColorFilter? = null
 ) {
     ItemRow(
         title, icon, description,
-        modifier.noRippleClickable(onClick = onClick)
+        modifier.actionFeedback(row = true, onClick = onClick), iconFilter
     ) {
         if (expanded == null) {
-            Image(painterResource(Res.drawable.right_line), null, Modifier.size(20.dp))
+            Image(painterResource(Res.drawable.right_line), null, Modifier.size(20.dp).mirrorForRtl(), colorFilter = componentStyle.iconFilter)
         } else {
-            LottieIcon(LottieIcons.FoldArrow, atEnd = expanded)
+            LottieIcon(LottieIcons.FoldArrow, atEnd = expanded, modifier = Modifier.size(20.dp).mirrorForRtl(), tint = componentStyle.text)
         }
     }
 }
@@ -135,7 +143,7 @@ fun RadioItem(
 ) {
     ItemRow(
         title, icon, description,
-        modifier.clip(squircleShapeSmall).radioSelection(selected, readOnly, onClick)
+        modifier.clip(squircleShapeSmall).radioSelection(selected, readOnly, onClick, row = true)
     ) {
         Radio(selected = selected, onClick = null)
     }
@@ -150,15 +158,25 @@ fun CheckItem(
     icon: Painter? = null,
     description: String? = null,
     readOnly: Boolean = false
+) = CheckItem(title, ToggleableState(checked), onCheckedChange, modifier, icon, description, readOnly)
+
+@Composable
+fun CheckItem(
+    title: String,
+    state: ToggleableState,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    icon: Painter? = null,
+    description: String? = null,
+    readOnly: Boolean = false
 ) {
-    ItemRow(
-        title, icon, description,
-        modifier.itemToggle(checked, readOnly, Role.Checkbox, onCheckedChange)
-    ) {
-        CheckBox(checked = checked, onCheckedChange = null, size = 26.dp)
+    ItemRow(title, icon, description, modifier.clip(squircleShapeSmall)
+        .controlOpacity(readOnly = readOnly).checkSelection(state, readOnly, true, onCheckedChange)) {
+        CheckBox(state = state, onCheckedChange = null, size = 26.dp)
     }
 }
 
+@Composable
 private fun Modifier.itemToggle(
     checked: Boolean,
     readOnly: Boolean,
@@ -166,7 +184,7 @@ private fun Modifier.itemToggle(
     onCheckedChange: (Boolean) -> Unit
 ) = clip(squircleShapeSmall)
     .controlOpacity(readOnly = readOnly)
-    .controlToggle(checked, readOnly, role, onCheckedChange)
+    .controlToggle(checked, readOnly, role, onCheckedChange, row = true)
 
 @Composable
 private fun ItemRow(
@@ -174,23 +192,24 @@ private fun ItemRow(
     icon: Painter?,
     description: String?,
     modifier: Modifier,
+    iconFilter: ColorFilter? = null,
     trailingContent: @Composable () -> Unit
 ) {
-    val colors = FieldDefaults.colors()
+    val colors = componentStyle.fields()
     Row(
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (icon != null) {
-            Image(painter = icon, contentDescription = null, modifier = Modifier.size(24.dp))
+            Image(painter = icon, contentDescription = null, modifier = Modifier.size(24.dp), colorFilter = iconFilter)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = colors.textColor,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (!description.isNullOrBlank()) {
