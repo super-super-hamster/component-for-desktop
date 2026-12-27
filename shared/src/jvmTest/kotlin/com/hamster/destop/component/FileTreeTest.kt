@@ -10,7 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.function.FileTreeIndex
+import com.hamster.destop.component.function.navigation.FileTreeIndex
 import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)
@@ -27,6 +27,19 @@ class FileTreeTest {
         val index = FileTreeIndex(listOf(root, file.copy(id = "second")))
         assertEquals(listOf("root", "second"), index.visible(emptySet()).map { it.node.id })
         assertEquals(listOf(0, 1, 1, 2, 0), index.visible(index.folders).map { it.depth })
+    }
+
+    @Test
+    fun rowHintsAreCheckedAgainstTheRequestedExpansionSnapshot() {
+        val index = FileTreeIndex(listOf(root, empty))
+        val expanded = index.visible(index.folders)
+        val last = expanded.last()
+        val child = expanded[3]
+        val collapsed = index.visible(emptySet())
+        assertEquals(1, last.positionIn(collapsed))
+        assertEquals(-1, child.positionIn(collapsed))
+        assertEquals(4, last.positionIn(expanded))
+        assertEquals(3, child.positionIn(expanded))
     }
 
     @Test

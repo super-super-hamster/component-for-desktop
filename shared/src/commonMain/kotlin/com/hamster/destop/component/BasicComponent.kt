@@ -3,7 +3,9 @@ package com.hamster.destop.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -42,10 +44,13 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipScope
+import androidx.compose.material3.TooltipState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -81,12 +86,14 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hamster.destop.component.function.CardResizeBox
 import com.hamster.destop.component.function.PopupDirection
-import com.hamster.destop.component.function.controlFeedback
-import com.hamster.destop.component.function.controlOpacity
-import com.hamster.destop.component.function.platformShortcutLabel
-import com.hamster.destop.component.function.rememberAnchoredPopupPositionProvider
+import com.hamster.destop.component.function.interaction.CardResizeBox
+import com.hamster.destop.component.function.interaction.controlFeedback
+import com.hamster.destop.component.function.interaction.controlOpacity
+import com.hamster.destop.component.function.interaction.platformShortcutLabel
+import com.hamster.destop.component.function.interaction.popIn
+import com.hamster.destop.component.function.popup.rememberAnchoredPopupPositionProvider
+import com.hamster.destop.component.parameter.ComponentMotion
 import com.hamster.destop.component.parameter.cardColor
 import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.greenLight
@@ -165,6 +172,22 @@ private fun ContentCard(color: Color, content: @Composable ColumnScope.() -> Uni
     )
 }
 
+/** 保留 Material 的触发、互斥和关闭逻辑。减少动态效果时只显示最终帧。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun rememberHintState(): TooltipState {
+    val reduced = componentStyle.reduceMotion
+    return key(reduced) {
+        val state = rememberTooltipState(isPersistent = true)
+        if (!reduced) state else remember(state) {
+            object : TooltipState by state {
+                override val transition = MutableTransitionState(true)
+                override val isVisible get() = state.transition.targetState
+            }
+        }
+    }
+}
+
 /** 提示偏移量 [horizontalOffset] 向右为正，[verticalOffset] 向下为正。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -187,14 +210,14 @@ fun Tooltip(
     val provider = rememberAnchoredPopupPositionProvider(
         direction, spacing, autoFlip, DpOffset(horizontalOffset, verticalOffset)
     )
-    val state = rememberTooltipState(isPersistent = true)
+    val state = rememberHintState()
     val interactions = remember { MutableInteractionSource() }
     val hovered by interactions.collectIsHoveredAsState()
     val active = enabled && text.isNotBlank()
     var focused by remember { mutableStateOf(false) }
     var dismissed by remember(hovered, focused, text) { mutableStateOf(false) }
 
-    LaunchedEffect(hovered, focused, dismissed, active, delayMillis) {
+    LaunchedEffect(state, hovered, focused, dismissed, active, delayMillis) {
         if ((hovered || focused) && active && !dismissed) {
             delay(delayMillis.milliseconds)
             state.show()
@@ -246,6 +269,15 @@ fun Shortcut(
     modifier: Modifier = Modifier,
     backgroundColor: Color = componentStyle.track,
     textColor: Color = componentStyle.text
+) = ShortcutLabels(shortcut, modifier, backgroundColor, textColor, animateKeys = false)
+
+@Composable
+internal fun ShortcutLabels(
+    shortcut: String,
+    modifier: Modifier,
+    backgroundColor: Color,
+    textColor: Color,
+    animateKeys: Boolean
 ) {
     if (shortcut.isBlank()) return
     val keys = remember(shortcut) {
@@ -263,6 +295,7 @@ fun Shortcut(
                 if (index > 0) Text("+", color = componentStyle.secondary, fontSize = 11.sp, lineHeight = 14.sp)
                 Box(
                     modifier = Modifier.heightIn(min = 20.dp).widthIn(min = 20.dp)
+                        .then(if (animateKeys) Modifier.popIn(key) else Modifier)
                         .background(backgroundColor, RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp),
                     contentAlignment = Alignment.Center
@@ -280,6 +313,12 @@ fun BlurEffect(
     blurDimAmount: Float = 0f,
     fallbackDimAmount: Float = 0.6f,
     content: @Composable () -> Unit,
+) = Backdrop(blurRadius, blurDimAmount, fallbackDimAmount, { 1f }, content)
+
+@Composable
+internal fun Backdrop(
+    blurRadius: Dp, blurDimAmount: Float, fallbackDimAmount: Float,
+    opacity: () -> Float, content: @Composable () -> Unit
 ) {
     val blurLayer = if (blurRadius > 0.dp) rememberGraphicsLayer() else null
     val background = Modifier.fillMaxSize()
@@ -301,6 +340,7 @@ fun BlurEffect(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
+                        alpha = opacity()
                         val radius = blurRadius.toPx()
                         renderEffect = ComposeBlurEffect(radius, radius, TileMode.Clamp)
                     }
@@ -311,7 +351,7 @@ fun BlurEffect(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = fallbackDimAmount))
+                    .drawBehind { drawRect(Color.Black, alpha = fallbackDimAmount * opacity()) }
             )
         }
     }
@@ -332,7 +372,12 @@ fun Radio(
         if (selected) selectedColor else unselectedColor, tween(componentStyle.duration(160)), label = "RadioColor"
     )
     val progress by animateFloatAsState(
-        if (selected) 1f else 0f, tween(componentStyle.duration(160)), label = "RadioDot"
+        if (selected) 1f else 0f,
+        if (selected && !componentStyle.reduceMotion) keyframes {
+            durationMillis = ComponentMotion.step
+            1.09f at 120
+        } else tween(componentStyle.duration(ComponentMotion.close)),
+        label = "RadioDot"
     )
     Canvas(modifier.size(size).radioSelection(selected, readOnly, onClick)) {
         val radius = this.size.minDimension / 2f
@@ -347,12 +392,14 @@ internal fun Modifier.radioSelection(
     selected: Boolean,
     readOnly: Boolean,
     onClick: (() -> Unit)?,
-    row: Boolean = false
+    row: Boolean = false,
+    animatePress: Boolean = false
 ): Modifier {
     val base = controlOpacity(readOnly = readOnly)
     if (onClick == null) return base
     val source = remember { MutableInteractionSource() }
-    return base.controlFeedback(source, !readOnly, if (row) squircleShapeSmall else CircleShape, row, outerRing = !row).selectable(
+    return base.controlFeedback(source, !readOnly, if (row) squircleShapeSmall else CircleShape, row,
+        outerRing = !row, animatePress = animatePress).selectable(
         selected = selected,
         enabled = !readOnly,
         role = Role.RadioButton,
@@ -391,15 +438,17 @@ fun CheckBox(
     val shape = squircleShapeSmall
     val action = if (onCheckedChange == null) Modifier else Modifier.checkSelection(state, readOnly, false, onCheckedChange)
     val tint = if (checkedBackgroundColor.luminance() < 0.2f) Color.White else Color.Black
+    val off = state == ToggleableState.Off
+    val fill by animateColorAsState(if (off) uncheckedBackgroundColor else checkedBackgroundColor,
+        tween(style.duration(ComponentMotion.toggle)), label = "CheckFill")
+    val outline by toggleOutline(off, ComponentMotion.toggle)
     Box(
         modifier.size(size).controlOpacity(readOnly = readOnly).then(action).clip(shape)
-            .background(if (state != ToggleableState.Off) checkedBackgroundColor else uncheckedBackgroundColor)
-            .then(if (state == ToggleableState.Off) Modifier.border(1.dp, style.outline, shape) else Modifier),
+            .background(fill)
+            .border(1.dp, outline, shape),
         contentAlignment = Alignment.Center
     ) {
-        if (state == ToggleableState.Indeterminate) {
-            Box(Modifier.width(size * 0.48f).height(size * 0.1f).background(tint, shape))
-        } else CheckIcon(visible = state == ToggleableState.On, modifier = Modifier.fillMaxSize(0.8f), tint = tint)
+        CheckMark(state, size, tint)
     }
 }
 
@@ -408,10 +457,11 @@ internal fun Modifier.checkSelection(
     state: ToggleableState,
     readOnly: Boolean,
     row: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    animatePress: Boolean = false
 ): Modifier {
     val source = remember { MutableInteractionSource() }
-    return controlFeedback(source, !readOnly, row = row, outerRing = !row)
+    return controlFeedback(source, !readOnly, row = row, outerRing = !row, animatePress = animatePress)
         .triStateToggleable(state, interactionSource = source, indication = null, enabled = !readOnly,
             role = Role.Checkbox, onClick = { onCheckedChange(state != ToggleableState.On) })
 }
@@ -422,13 +472,24 @@ internal fun Modifier.controlToggle(
     readOnly: Boolean,
     role: Role,
     onCheckedChange: ((Boolean) -> Unit)?,
-    row: Boolean = false
+    row: Boolean = false,
+    animatePress: Boolean = false
 ): Modifier {
     if (onCheckedChange == null) return this
     val source = remember { MutableInteractionSource() }
-    return controlFeedback(source, !readOnly, if (row) squircleShapeSmall else RoundedCornerShape(50), row, outerRing = !row).toggleable(
+    return controlFeedback(source, !readOnly, if (row) squircleShapeSmall else RoundedCornerShape(50), row,
+        outerRing = !row, animatePress = animatePress).toggleable(
         value = checked, enabled = !readOnly, role = role, interactionSource = source,
         indication = null, onValueChange = onCheckedChange
+    )
+}
+
+@Composable
+private fun toggleOutline(visible: Boolean, duration: Int): State<Color> {
+    val style = componentStyle
+    return animateColorAsState(
+        if (visible) style.outline else style.outline.copy(alpha = 0f),
+        tween(style.duration(duration)), label = "ToggleOutline"
     )
 }
 
@@ -478,9 +539,10 @@ fun Switch(
         }
     }
 
+    val outline by toggleOutline(!checked, ComponentMotion.switchTrack)
     val trackColor by animateColorAsState(
         targetValue = if (checked) checkedBackgroundColor else uncheckedBackgroundColor,
-        animationSpec = tween(componentStyle.duration(160)),
+        animationSpec = tween(style.duration(ComponentMotion.switchTrack)),
         label = "SwitchTrack"
     )
     val currentThumb by rememberUpdatedState(thumbColor)
@@ -511,7 +573,7 @@ fun Switch(
             .width(size)
             .aspectRatio(TrackWidth / TrackHeight)
             .controlOpacity(readOnly = readOnly)
-            .then(if (!checked) Modifier.border(1.dp, style.outline, RoundedCornerShape(50)) else Modifier)
+            .border(1.dp, outline, RoundedCornerShape(50))
             .controlToggle(checked, readOnly, Role.Switch, onCheckedChange)
             .drawWithContent {
                 drawContent()

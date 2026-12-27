@@ -1,5 +1,8 @@
 package com.hamster.destop.component
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -18,6 +21,39 @@ import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class DialogTest {
+    @Test
+    fun cardGrowsAndRisesThenShrinksAndDropsBeforeDismissal() = runComposeUiTest {
+        var visible by mutableStateOf(false)
+        setContent {
+            Dialog(visible, { visible = false }) {
+                Box(Modifier.size(220.dp, 100.dp).background(Color.Red))
+            }
+        }
+        val window = onNode(isDialog())
+        // 退场时卡片语义已隐藏，直接检查窗口中红色内容的宽度和中心位置。
+        fun bounds(): Pair<Int, Float> {
+            val pixels = window.captureToImage().toPixelMap()
+            fun red(x: Int, y: Int) = pixels[x, y].let { it.red - it.green > 0.1f }
+            val width = (0 until pixels.width).count { red(it, pixels.height / 2) }
+            val rows = (0 until pixels.height).filter { red(pixels.width / 2, it) }
+            assertTrue(rows.isNotEmpty())
+            return width to (rows.first() + rows.last()) / 2f
+        }
+        mainClock.autoAdvance = false
+        runOnIdle { visible = true }
+        mainClock.advanceTimeBy(96)
+        val opening = bounds()
+        mainClock.advanceTimeBy(200)
+        val open = bounds()
+        assertTrue(opening.first < open.first && opening.second > open.second, "$opening -> $open")
+        runOnIdle { visible = false }
+        mainClock.advanceTimeBy(96)
+        val closing = bounds()
+        assertTrue(closing.first < open.first && closing.second > open.second, "$open -> $closing")
+        mainClock.advanceTimeBy(144)
+        window.assertDoesNotExist()
+    }
+
     @Test
     fun baseTitleIsCenteredAboveCustomContentAndOptional() = runComposeUiTest {
         val visible = mutableStateOf(true)

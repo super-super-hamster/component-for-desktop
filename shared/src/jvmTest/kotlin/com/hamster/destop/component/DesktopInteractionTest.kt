@@ -14,7 +14,8 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.interaction.platformShortcutLabel
+import com.hamster.destop.component.function.navigation.FileTreeIndex
 import com.hamster.destop.component.parameter.*
 import kotlin.test.*
 

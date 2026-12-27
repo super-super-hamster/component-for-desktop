@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -40,10 +39,17 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.field.FieldConfig
+import com.hamster.destop.component.function.field.FieldFrame
+import com.hamster.destop.component.function.interaction.*
+import com.hamster.destop.component.function.parseCalendarDate
+import com.hamster.destop.component.function.picker.*
+import com.hamster.destop.component.function.popup.AnchoredPanel
 import com.hamster.destop.component.parameter.*
 import component.shared.generated.resources.*
 import kotlinx.datetime.*
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -517,8 +523,14 @@ private fun CalendarEditor(
         if (onDismiss != null) gridFocus.requestFocus()
     }
 
+    var lastTurn by remember(state) { mutableStateOf<TimeMark?>(null) }
+    var rapidTurn by remember(state) { mutableStateOf(false) }
     fun navigate(date: LocalDate, keys: Boolean = false) {
         val next = date.coerceIn(rules.first, rules.last)
+        if (page == CalendarPage.Days && next.monthStart() != state.cursor.monthStart()) {
+            rapidTurn = lastTurn?.elapsedNow()?.let { it.inWholeMilliseconds < ComponentMotion.calendar } == true
+            lastTurn = TimeSource.Monotonic.markNow()
+        }
         state.goToDate(next)
         keyboard = keys
         preview = if (keys && page == CalendarPage.Days && rules.selectable(next)) next else null
@@ -552,7 +564,7 @@ private fun CalendarEditor(
     }
 
     fun pageBy(step: Int, view: CalendarPage = page) {
-        navigate(cursor.plus(step * view.monthsPerPage, DateTimeUnit.MONTH))
+        navigate(state.cursor.coerceIn(rules.first, rules.last).plus(step * view.monthsPerPage, DateTimeUnit.MONTH))
     }
 
     fun handleKey(event: KeyEvent): Boolean {
@@ -625,9 +637,13 @@ private fun CalendarEditor(
                 AnimatedContent(
                     targetState = page to frame,
                     transitionSpec = {
-                        val duration = style.duration(180)
+                        val duration = style.duration(ComponentMotion.calendar)
                         val sign = if ((targetState.second > initialState.second) xor rtl) 1 else -1
-                        if (initialState.first == targetState.first) {
+                        if (style.reduceMotion) {
+                            (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                        } else if (rapidTurn && initialState.first == CalendarPage.Days && targetState.first == CalendarPage.Days) {
+                            (fadeIn(tween(ComponentMotion.feedback)) togetherWith fadeOut(tween(ComponentMotion.feedback))).using(null)
+                        } else if (initialState.first == targetState.first) {
                             (slideInHorizontally(tween(duration)) { sign * it } + fadeIn(tween(duration))) togetherWith
                                 (slideOutHorizontally(tween(duration)) { -sign * it } + fadeOut(tween(duration)))
                         } else {
@@ -806,8 +822,7 @@ private fun CalendarHeading(text: String, active: Boolean, fontSize: TextUnit, m
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text, color = color, fontSize = fontSize, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Image(painterResource(Res.drawable.right_line), null, Modifier.size(14.dp).rotate(if (active) -90f else 90f),
-            colorFilter = ColorFilter.tint(color))
+        DropdownArrow(active, Modifier.size(14.dp), color)
     }
 }
 

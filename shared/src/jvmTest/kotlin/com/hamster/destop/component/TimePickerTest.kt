@@ -8,7 +8,10 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.parsePickerTime
+import com.hamster.destop.component.function.picker.TimePart
+import com.hamster.destop.component.function.picker.TimeRules
+import com.hamster.destop.component.function.picker.pickerText
 import com.hamster.destop.component.parameter.*
 import kotlinx.datetime.LocalTime
 import kotlin.test.*

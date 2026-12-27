@@ -3,7 +3,6 @@ package com.hamster.destop.component
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
@@ -18,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -35,7 +35,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.interaction.*
+import com.hamster.destop.component.function.navigation.FileTreeIndex
+import com.hamster.destop.component.function.navigation.TreeEntry
+import com.hamster.destop.component.function.navigation.handleTreeKey
+import com.hamster.destop.component.function.navigation.scrollToTreeNode
 import com.hamster.destop.component.parameter.*
 import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -163,7 +167,7 @@ fun FileTree(
     val target = state.scrollTarget
     if (target != null) {
         LaunchedEffect(state, rows, target) {
-            state.listState.scrollToTreeNode(rows, target)
+            index[target]?.let { state.listState.scrollToTreeNode(rows, it) }
             state.scrollTarget = null
         }
     }
@@ -189,7 +193,7 @@ fun FileTree(
                     state.scrollTarget = current
                     openMenu = current
                     true
-                } else state.handleTreeKey(event, rows, current, rtl, ::toggle, onDoubleClick)
+                } else state.handleTreeKey(event, rows, current?.let { index[it] }, rtl, ::toggle, onDoubleClick)
             }
             .focusable(),
         state = state.listState
@@ -280,11 +284,11 @@ private fun FileTreeRow(
             current -> palette.accent.copy(alpha = 0.22f)
             selected -> palette.accent.copy(alpha = if (hovered) 0.21f else 0.15f)
             hovered -> palette.hover.copy(alpha = 0.6f)
-            else -> Color.Transparent
+            else -> palette.hover.copy(alpha = 0f)
         }, tween(palette.duration(150)), label = "FileTreeRow"
     )
     Row(
-        modifier.fillMaxWidth().heightIn(min = style.rowHeight).clip(style.shape).background(background)
+        modifier.fillMaxWidth().heightIn(min = style.rowHeight).clip(style.shape).drawBehind { drawRect(background) }
             .then(if (current) Modifier.border(2.dp, palette.accent, style.shape) else Modifier)
             .controlOpacity(node.enabled)
             .semantics {
@@ -314,7 +318,8 @@ private fun FileTreeRow(
             val indent = minOf(style.indent * entry.depth, (maxWidth - style.iconSize - 112.dp).coerceAtLeast(0.dp))
             Row(Modifier.fillMaxWidth().padding(start = indent), verticalAlignment = Alignment.CenterVertically) {
                 val arrow = Modifier.width(24.dp).height(style.rowHeight)
-                if (entry.expandable) {
+                val progress = if (entry.expandable) rememberFoldProgress(expanded, ComponentMotion.open) else null
+                if (progress != null) {
                     val label = stringResource(if (expanded) Res.string.collapse_node else Res.string.expand_node, node.name)
                     var subtree by remember { mutableStateOf(false) }
                     Box(
@@ -328,12 +333,12 @@ private fun FileTreeRow(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        LottieIcon(LottieIcons.FoldArrow, expanded, Modifier.size(16.dp).mirrorForRtl(), palette.secondary)
+                        FoldArrow(progress, Modifier.size(16.dp).mirrorForRtl(), palette.secondary)
                     }
                 } else Spacer(arrow)
                 Box(Modifier.size(style.iconSize), contentAlignment = Alignment.Center) {
                     if (iconContent != null) iconContent(node, expanded)
-                    else FileTreeIcon(node, expanded)
+                    else FileTreeIcon(node, expanded, progress)
                 }
                 Spacer(Modifier.width(6.dp))
                 var truncated by remember(node.name) { mutableStateOf(false) }
@@ -351,7 +356,14 @@ private fun FileTreeRow(
 }
 
 @Composable
-private fun FileTreeIcon(node: FileTreeNode, expanded: Boolean) {
+private fun FileTreeIcon(node: FileTreeNode, expanded: Boolean, progress: State<Float>?) {
+    if (progress != null && node.icon == null && node.expandedIcon == null && !componentStyle.reduceMotion) {
+        val folder = rememberIconComposition("folder_line.json")
+        if (folder != null) {
+            LottieImage(folder, { progress.value * (33f / 36f) }, Modifier.fillMaxSize(), componentStyle.secondary)
+            return
+        }
+    }
     val custom = if (expanded) node.expandedIcon ?: node.icon else node.icon
     val resource = when {
         node.children == null -> Res.drawable.file_line

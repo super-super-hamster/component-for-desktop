@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.HorizontalDivider
@@ -22,7 +23,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.interaction.forwardArrow
+import com.hamster.destop.component.function.interaction.mirrorForRtl
+import com.hamster.destop.component.function.interaction.noRippleClickable
+import com.hamster.destop.component.function.navigation.MenuLevel
+import com.hamster.destop.component.function.navigation.MenuNavigation
+import com.hamster.destop.component.function.popup.*
 import com.hamster.destop.component.parameter.*
 import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -153,7 +159,7 @@ internal fun ContextMenu(
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun MenuPages(menu: MenuNavigation, items: List<MenuItem>) {
-    val menuTransitionMillis = componentStyle.duration(220)
+    val menuTransitionMillis = componentStyle.duration(ComponentMotion.menu)
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     // 只根据整个面板内的真实鼠标移动切换输入方式，避免滚动和换页抢走键盘高亮。
     AnimatedContent(
@@ -246,10 +252,11 @@ private fun MenuRow(
     onClick: () -> Unit
 ) {
     val color = if (item.destructive) componentStyle.danger else componentStyle.text
+    val source = remember { MutableInteractionSource() }
     Row(
         modifier.popupItem(item.enabled, highlighted)
             .focusProperties { canFocus = false }
-            .noRippleClickable(enabled = item.enabled, onClick = onClick)
+            .noRippleClickable(enabled = item.enabled, interactionSource = source, onClick = onClick)
             .heightIn(min = popupItemMinHeight)
             .padding(popupItemPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -269,7 +276,7 @@ private fun MenuRow(
         if (item.children != null) {
             Image(
                 painterResource(Res.drawable.right_line), contentDescription = stringResource(Res.string.submenu),
-                modifier = Modifier.size(18.dp).mirrorForRtl(), colorFilter = ColorFilter.tint(color)
+                modifier = Modifier.size(18.dp).forwardArrow(source, item.enabled), colorFilter = ColorFilter.tint(color)
             )
         } else if (item.shortcut != null) {
             Shortcut(item.shortcut, backgroundColor = if (highlighted) componentStyle.pressed else componentStyle.track)

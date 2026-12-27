@@ -11,8 +11,8 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.function.decimalRules
-import com.hamster.destop.component.function.integerRules
+import com.hamster.destop.component.function.field.decimalRules
+import com.hamster.destop.component.function.field.integerRules
 import com.hamster.destop.component.parameter.PopupSize
 import kotlin.test.*
 

@@ -287,6 +287,25 @@ class InputTest {
     }
 
     @Test
+    fun counterFollowsNormalizedInputAndParentReplacements() = runComposeUiTest {
+        var text by mutableStateOf("")
+        setContent {
+            InputArea(text, { text = if (it == "改") "改写" else it }, maxLength = 5, showCounter = true)
+        }
+        val editor = onNode(hasSetTextAction())
+        editor.performTextReplacement("中\r\n👨‍👩‍👧‍👦e\u0301")
+        onNodeWithText("4 / 5").assertExists()
+        editor.performTextReplacement("改")
+        onNodeWithText("2 / 5").assertExists()
+        runOnIdle { text = "一二三四五六七" }
+        onNodeWithText("7 / 5").assertExists()
+        editor.performTextReplacement("一二三四五六")
+        onNodeWithText("6 / 5").assertExists()
+        editor.performTextReplacement("一二三四五六七")
+        runOnIdle { assertEquals("一二三四五六", text) }
+    }
+
+    @Test
     fun textAreaLimitsLogicalLinesNotWrappedLines() = runComposeUiTest {
         var text by mutableStateOf("")
         var saved = ""

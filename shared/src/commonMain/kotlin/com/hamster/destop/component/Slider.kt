@@ -15,7 +15,6 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.TooltipBox
-import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,11 +36,11 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.PopupDirection
-import com.hamster.destop.component.function.SliderValue
-import com.hamster.destop.component.function.controlOpacity
-import com.hamster.destop.component.function.mirrorForRtl
-import com.hamster.destop.component.function.outerFocusRing
-import com.hamster.destop.component.function.rememberAnchoredPopupPositionProvider
+import com.hamster.destop.component.function.interaction.SliderValue
+import com.hamster.destop.component.function.interaction.controlOpacity
+import com.hamster.destop.component.function.interaction.mirrorForRtl
+import com.hamster.destop.component.function.interaction.outerFocusRing
+import com.hamster.destop.component.function.popup.rememberAnchoredPopupPositionProvider
 import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall
 import kotlin.math.roundToInt
@@ -214,9 +213,9 @@ fun Slider(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SliderTooltip(visible: Boolean, text: String) {
-    val state = rememberTooltipState(isPersistent = true)
+    val state = rememberHintState()
     val provider = rememberAnchoredPopupPositionProvider(PopupDirection.Top, 6.dp)
-    LaunchedEffect(visible) {
+    LaunchedEffect(state, visible) {
         if (visible) state.show() else state.dismiss()
     }
     TooltipBox(

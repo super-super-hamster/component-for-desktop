@@ -1,15 +1,19 @@
 package com.hamster.destop.component
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -22,12 +26,62 @@ import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.hamster.destop.component.function.PopupDirection
+import com.hamster.destop.component.parameter.ComponentStyle
+import com.hamster.destop.component.parameter.LocalComponentStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class BasicComponentTest {
+    @Test
+    fun buttonAndIconButtonShareOptionalPressAnimation() = runComposeUiTest {
+        val animated = mutableStateOf(true)
+        val reduced = mutableStateOf(false)
+        val enabled = mutableStateOf(true)
+        var clicks = 0
+        setContent {
+            CompositionLocalProvider(LocalComponentStyle provides ComponentStyle(reduceMotion = reduced.value)) {
+                Column(Modifier.background(Color.White)) {
+                    Button(
+                        onClick = { clicks++ }, modifier = Modifier.testTag("button").size(200.dp, 48.dp),
+                        backgroundColor = Color.Blue, hoverColor = Color.Blue,
+                        enabled = enabled.value, animatePress = animated.value
+                    ) { Text("Save") }
+                    IconButton(
+                        icon = ColorPainter(Color.White), onClick = { clicks++ }, modifier = Modifier.testTag("icon"),
+                        backgroundColor = Color.Blue, hoverColor = Color.Blue, size = 160.dp,
+                        enabled = enabled.value, animatePress = animated.value
+                    )
+                }
+            }
+        }
+        fun verifyPress(tag: String, scales: Boolean) {
+            val node = onNodeWithTag(tag)
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            node.performMouseInput { moveTo(center); press() }
+            mainClock.advanceTimeBy(160)
+            val pressed = node.captureToImage().toPixelMap()
+            assertEquals(bounds, node.fetchSemanticsNode().boundsInRoot)
+            assertEquals(scales, pressed[0, pressed.height / 2] == Color.White, tag)
+            node.performMouseInput { moveTo(Offset(0.5f, centerY)); release() }
+            mainClock.advanceTimeBy(500)
+            val released = node.captureToImage().toPixelMap()
+            assertTrue(released[0, released.height / 2] != Color.White, tag)
+        }
+        for (tag in listOf("button", "icon")) {
+            runOnIdle { animated.value = true; reduced.value = false; enabled.value = true }
+            verifyPress(tag, true)
+            runOnIdle { animated.value = false }
+            verifyPress(tag, false)
+            runOnIdle { animated.value = true; reduced.value = true }
+            verifyPress(tag, false)
+            runOnIdle { reduced.value = false; enabled.value = false }
+            verifyPress(tag, false)
+        }
+        runOnIdle { assertEquals(6, clicks) }
+    }
+
     @Test
     fun shortcutSeparatesKeycapsAndKeepsLiteralPlus() = runComposeUiTest {
         val shortcut = mutableStateOf("Ctrl + C")

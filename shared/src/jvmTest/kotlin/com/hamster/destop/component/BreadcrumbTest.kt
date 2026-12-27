@@ -13,8 +13,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.function.BreadcrumbLayout
 import com.hamster.destop.component.function.PopupDirection
+import com.hamster.destop.component.function.navigation.BreadcrumbLayout
 import com.hamster.destop.component.parameter.PopupConfig
 import com.hamster.destop.component.parameter.PopupSize
 import kotlin.test.*

@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -49,10 +51,11 @@ fun rememberSkeletonState(
     initialProgress: Float = 0f,
     syncMode: SkeletonSyncMode = SkeletonSyncMode.Shared
 ): SkeletonState {
-    val effective = if (componentStyle.reduceMotion) SkeletonAnimation.None else animation
-    val state = remember(effective, durationMillis, autoPlay, initialProgress, syncMode) {
-        SkeletonState(effective, durationMillis, autoPlay, initialProgress, syncMode)
+    val reduced = componentStyle.reduceMotion
+    val state = remember(animation, durationMillis, autoPlay, initialProgress, syncMode) {
+        SkeletonState(animation, durationMillis, autoPlay, initialProgress, syncMode)
     }
+    SideEffect { state.motionAllowed = !reduced }
     LaunchedEffect(state) {
         snapshotFlow { state.isPlaying }.collectLatest { playing ->
             if (!playing) return@collectLatest
@@ -82,11 +85,12 @@ class SkeletonState internal constructor(
     }
 
     private val participants = mutableStateListOf<State<Rect>>()
+    internal var motionAllowed by mutableStateOf(true)
     private var playRequested by mutableStateOf(autoPlay)
     var progress by mutableFloatStateOf(initialProgress)
         private set
     val isPlaying: Boolean
-        get() = playRequested && animation != SkeletonAnimation.None && participants.isNotEmpty()
+        get() = motionAllowed && playRequested && animation != SkeletonAnimation.None && participants.isNotEmpty()
 
     fun play() { playRequested = true }
     fun pause() { playRequested = false }
@@ -252,9 +256,12 @@ private fun SkeletonPlaceholder(
             val extent = area.width + tilt * area.height
             val halfWidth = (area.width * 0.24f).coerceIn(24.dp.toPx(), 144.dp.toPx())
             val offset = Offset(1f, tilt) * (halfWidth / (1 + tilt * tilt))
-            val colors = listOf(color, highlightColor, color)
+            // 渐变仅随颜色、位置或尺寸变化重建，逐帧只平移画布，裁剪路径留在原地。
+            val shimmer = if (!reduced && state.motionAllowed && state.animation == SkeletonAnimation.Shimmer) {
+                Brush.linearGradient(listOf(color, highlightColor, color), origin - offset, origin + offset)
+            } else null
             onDrawBehind {
-                when (if (reduced) SkeletonAnimation.None else state.animation) {
+                when (if (reduced || !state.motionAllowed) SkeletonAnimation.None else state.animation) {
                     SkeletonAnimation.None -> drawPath(path, color)
                     SkeletonAnimation.Pulse -> {
                         val intensity = (1 - cos(2 * PI * state.progress)).toFloat() / 2
@@ -262,8 +269,9 @@ private fun SkeletonPlaceholder(
                     }
                     SkeletonAnimation.Shimmer -> {
                         val x = (extent + 2 * halfWidth) * state.progress - halfWidth
-                        val center = origin + Offset(x, 0f)
-                        drawPath(path, Brush.linearGradient(colors, center - offset, center + offset))
+                        if (shimmer != null) clipPath(path) {
+                            translate(left = x) { drawRect(shimmer, topLeft = Offset(-x, 0f)) }
+                        }
                     }
                 }
             }

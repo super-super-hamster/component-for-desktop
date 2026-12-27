@@ -13,7 +13,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.function.SliderValue
+import com.hamster.destop.component.function.interaction.SliderValue
 import kotlin.test.*
 
 @OptIn(ExperimentalTestApi::class)

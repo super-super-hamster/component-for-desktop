@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -149,7 +151,7 @@ private class ProgressState(
     val fill: State<Float>,
     val buffer: State<Float>?,
     val phase: State<Float>?,
-    val loadingAlpha: Float
+    val loadingAlpha: State<Float>
 ) {
     inline fun drawLayers(
         fillColor: Color,
@@ -163,7 +165,7 @@ private class ProgressState(
             if (buffered > length) draw(0f, buffered, bufferColor)
             draw(0f, length, fillColor)
         }
-        if (phase != null) loading(phase.value, fillColor.copy(alpha = fillColor.alpha * loadingAlpha))
+        if (phase != null) loading(phase.value, fillColor.copy(alpha = fillColor.alpha * loadingAlpha.value))
     }
 }
 
@@ -202,9 +204,10 @@ private fun progressState(
             animationSpec = infiniteRepeatable(tween(1200), androidx.compose.animation.core.RepeatMode.Reverse),
             label = "BusyOpacity"
         )
-        return ProgressState(info, fill, buffer, rememberUpdatedState(0.5f), pulse.value)
+        return ProgressState(info, fill, buffer, rememberUpdatedState(0.5f), pulse)
     }
-    val phase = if (alpha.value > 0f) {
+    val loading = remember(alpha) { derivedStateOf { alpha.value > 0f } }
+    val phase = if (loading.value) {
         rememberInfiniteTransition(label = "Progress").animateFloat(
             initialValue = 0f,
             targetValue = 1f,
@@ -212,7 +215,7 @@ private fun progressState(
             label = "Loading"
         )
     } else null
-    return ProgressState(info, fill, buffer, phase, alpha.value)
+    return ProgressState(info, fill, buffer, phase, alpha)
 }
 
 @Composable

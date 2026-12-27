@@ -27,6 +27,29 @@ class SelectTest {
         runOnIdle { assertEquals("Two", selected) }
     }
 
+    @Test
+    fun emptySelectionsSkipKeysAndMatchingStopsAfterLastHit() = runComposeUiTest {
+        val options = List(10_000) { "item-$it" }
+        var emptyCalls = 0
+        var lastVisited = -1
+        setContent {
+            Column {
+                Select(options, selectedOption = null, onSelectionChange = {}, optionKey = { emptyCalls++; it })
+                Select(options, selectedOptions = emptySet(), onSelectionChange = {}, optionKey = { emptyCalls++; it })
+                Select(options, selectedOptions = setOf("item-2", "item-0"), onSelectionChange = {},
+                    optionKey = {
+                        lastVisited = maxOf(lastVisited, it.substringAfter('-').toInt())
+                        it
+                    })
+            }
+        }
+        onNodeWithText("item-0、item-2").assertExists()
+        runOnIdle {
+            assertEquals(0, emptyCalls)
+            assertEquals(2, lastVisited)
+        }
+    }
+
     private data class City(val id: Int, val name: String)
 
     @Test

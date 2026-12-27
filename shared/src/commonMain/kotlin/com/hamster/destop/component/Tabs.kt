@@ -35,7 +35,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.interaction.controlFeedback
+import com.hamster.destop.component.function.interaction.controlOpacity
+import com.hamster.destop.component.function.interaction.isHighlighted
+import com.hamster.destop.component.function.navigation.RevealSelectedTab
+import com.hamster.destop.component.function.navigation.TabBounds
+import com.hamster.destop.component.function.navigation.tabBounds
+import com.hamster.destop.component.function.navigation.tabKeyTarget
 import com.hamster.destop.component.parameter.ComponentOpacity
 import com.hamster.destop.component.parameter.componentStyle
 import com.hamster.destop.component.parameter.squircleShapeSmall

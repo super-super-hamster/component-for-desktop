@@ -1,6 +1,7 @@
 package com.hamster.destop.component
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -17,23 +18,33 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.field.*
+import com.hamster.destop.component.function.interaction.isEnter
+import com.hamster.destop.component.function.interaction.noRippleClickable
+import com.hamster.destop.component.function.navigation.rememberPopupNavigation
+import com.hamster.destop.component.function.popup.OptionPanel
+import com.hamster.destop.component.function.popup.Selection
+import com.hamster.destop.component.function.popup.multiSelection
+import com.hamster.destop.component.function.popup.singleSelection
 import com.hamster.destop.component.parameter.*
 import component.shared.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
@@ -63,10 +74,12 @@ fun <T : Any> Select(
     closeOnSelect: Boolean = true,
     popupConfig: PopupConfig = PopupConfig(),
 ) {
-    val id = selectedOption?.let(optionKey)
-    val selected = listOfNotNull(options.firstOrNull { optionKey(it) == id } ?: selectedOption)
+    val selection = singleSelection(selectedOption, optionKey, onSelectionChange)
+    val selected = if (selectedOption == null) emptyList() else {
+        listOf(options.firstOrNull(selection.selected) ?: selectedOption)
+    }
     SelectField(
-        options, singleSelection(selectedOption, optionKey, onSelectionChange),
+        options, selection,
         modifier, FieldConfig(shape, size, title, enabled, readOnly, isError, errorText, supportingText, colors),
         popupConfig,
         hint, optionLabel, optionEnabled, optionContent, closeOnSelect, selected,
@@ -98,8 +111,15 @@ fun <T : Any> Select(
     closeOnSelect: Boolean = false,
     popupConfig: PopupConfig = PopupConfig(),
 ) {
-    val remaining = selectedOptions.associateByTo(linkedMapOf(), optionKey)
-    val selected = options.filter { remaining.remove(optionKey(it)) != null } + remaining.values
+    val selected = if (selectedOptions.isEmpty()) emptyList() else buildList {
+        val remaining = selectedOptions.associateByTo(linkedMapOf(), optionKey)
+        for (option in options) {
+            if (remaining.remove(optionKey(option)) != null) add(option)
+            if (remaining.isEmpty()) break
+        }
+        // 优先使用列表中的最新对象，保留尚未加载的选中项。
+        addAll(remaining.values)
+    }
     SelectField(
         options, multiSelection(selectedOptions, optionKey, onSelectionChange),
         modifier, FieldConfig(shape, size, title, enabled, readOnly, isError, errorText, supportingText, colors),
@@ -129,7 +149,8 @@ private fun <T : Any> SelectField(
     val navigation = rememberPopupNavigation(options, selection.key, enabled, active)
     fun open() {
         if (!active) return
-        navigation.highlight(options.firstOrNull { selection.selected(it) && enabled(it) } ?: options.firstOrNull(enabled))
+        val selectedIndex = if (selection.hasSelection) options.indexOfFirst { selection.selected(it) && enabled(it) } else -1
+        navigation.highlightAt(if (selectedIndex >= 0) selectedIndex else options.indexOfFirst(enabled))
         expanded = true
     }
     FieldFrame(field, modifier, expanded) {
@@ -156,14 +177,7 @@ private fun <T : Any> SelectField(
                     else -> SelectionSummary(selected.map(label), !expanded && field.enabled)
                 }
             }
-            Canvas(Modifier.size(12.dp)) {
-                val start = if (expanded) 0.68f else 0.32f
-                val middle = Offset(center.x, size.height * (1f - start))
-                for (x in listOf(0.1f, 0.9f)) {
-                    drawLine(field.colors.textColor, Offset(x * size.width, size.height * start),
-                        middle, 1.6.dp.toPx(), StrokeCap.Round)
-                }
-            }
+            DropdownArrow(expanded, Modifier.size(16.dp), field.colors.textColor)
         }
         OptionPanel(
             expanded, panel, options, selection, label, enabled, optionContent,
@@ -187,6 +201,53 @@ private fun SelectionSummary(labels: List<String>, showTooltip: Boolean) {
             } else Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/** 保留一个 Text 的排版、滚动和语义。按小数点对齐新旧位，只有变化的数字滚动。 */
+@Composable
+private fun RollingNumber(formatted: String, modifier: Modifier) {
+    if (componentStyle.reduceMotion) {
+        Text(formatted, modifier, maxLines = 1)
+        return
+    }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val previous = remember(formatted) { layout }
+    val old = previous?.layoutInput?.text?.text.orEmpty()
+    val direction = remember(formatted) {
+        val before = old.toDoubleOrNull()
+        val after = formatted.toDoubleOrNull()
+        if (before == null || after == null || !before.isFinite() || !after.isFinite()) 0
+        else after.compareTo(before)
+    }
+    val progress = remember(formatted) { Animatable(if (direction == 0) 1f else 0f) }
+    LaunchedEffect(progress) {
+        if (progress.value < 1f) progress.animateTo(1f, tween(ComponentMotion.step))
+    }
+    val shift = old.substringBefore('.').length - formatted.substringBefore('.').length
+    Text(formatted, modifier.drawWithContent {
+        val current = layout
+        val fraction = progress.value
+        if (previous == null || fraction >= 1f || current?.layoutInput?.text?.text != formatted) {
+            drawContent()
+            return@drawWithContent
+        }
+        val travel = size.height * direction
+        for (i in formatted.indices) {
+            val j = i + shift
+            val cell = current.getBoundingBox(i)
+            clipRect(left = cell.left, right = cell.right) {
+                if (!formatted[i].isDigit() || formatted[i] == old.getOrNull(j)) {
+                    drawText(current)
+                } else {
+                    if (old.getOrNull(j)?.isDigit() == true) {
+                        val x = cell.left - previous.getBoundingBox(j).left
+                        drawText(previous, topLeft = Offset(x, -travel * fraction))
+                    }
+                    drawText(current, topLeft = Offset(0f, travel * (1f - fraction)))
+                }
+            }
+        }
+    }, maxLines = 1, onTextLayout = { layout = it })
 }
 
 @Composable
@@ -343,7 +404,7 @@ private fun <T : Number> NumberEditor(
                         if (field.readOnly && field.enabled) {
                             SelectionContainer { Text(formatted, modifier = scroll, maxLines = 1) }
                         } else {
-                            Text(formatted, modifier = scroll, maxLines = 1)
+                            RollingNumber(formatted, scroll)
                         }
                     }
                 }

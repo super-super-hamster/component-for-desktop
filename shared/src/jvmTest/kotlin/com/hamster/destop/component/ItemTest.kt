@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -19,6 +20,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
+import com.hamster.destop.component.parameter.ComponentStyle
+import com.hamster.destop.component.parameter.LocalComponentStyle
 import com.hamster.destop.component.parameter.gray4Light
 import component.shared.generated.resources.Res
 import component.shared.generated.resources.home_4_line
@@ -32,6 +35,57 @@ import org.jetbrains.compose.resources.painterResource
 
 @OptIn(ExperimentalTestApi::class)
 class ItemTest {
+    @Test
+    fun pressScalesTheDrawingWithoutChangingTheHitArea() = runComposeUiTest {
+        var clicks = 0
+        setContent {
+            Column(Modifier.width(280.dp).background(Color.White)) {
+                ClickItem("open", { clicks++ })
+                FoldItem("fold", false, {}) {}
+                CheckItem("check", false, {})
+                RadioItem("radio", false, {})
+                SwitchItem("switch", false, {})
+                ClickItem("static", {}, animatePress = false)
+                CompositionLocalProvider(LocalComponentStyle provides ComponentStyle(reduceMotion = true)) {
+                    SwitchItem("reduced", false, {})
+                }
+            }
+        }
+        for (label in listOf("open", "fold", "check", "radio", "switch", "static", "reduced")) {
+            val row = onNodeWithText(label)
+            val bounds = row.fetchSemanticsNode().boundsInRoot
+            row.performMouseInput { moveTo(center); press() }
+            mainClock.advanceTimeBy(160)
+            val pixels = row.captureToImage().toPixelMap()
+            val y = pixels.height / 2
+            assertEquals(bounds, row.fetchSemanticsNode().boundsInRoot)
+            assertTrue(pixels[8, y] != Color.White, label)
+            assertEquals(label !in listOf("static", "reduced"), pixels[1, y] == Color.White, label)
+            row.performMouseInput { moveTo(Offset(1f, centerY)); release() }
+            mainClock.advanceTimeBy(480)
+        }
+        runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test
+    fun cancellingAndClickingAgainRestoresTheRow() = runComposeUiTest {
+        var clicks = 0
+        setContent {
+            ClickItem("open", { clicks++ }, Modifier.width(280.dp).background(Color.White))
+        }
+        val row = onNodeWithText("open")
+        row.performMouseInput { moveTo(center); press() }
+        mainClock.advanceTimeBy(160)
+        row.performMouseInput { moveTo(Offset(width + 40f, centerY)); release() }
+        mainClock.advanceTimeBy(160)
+        runOnIdle { assertEquals(0, clicks) }
+        row.performMouseInput { moveTo(center); click(); click() }
+        mainClock.advanceTimeBy(480)
+        runOnIdle { assertEquals(2, clicks) }
+        val pixels = row.captureToImage().toPixelMap()
+        assertEquals(pixels[8, pixels.height / 2], pixels[1, pixels.height / 2])
+    }
+
     @Test
     fun foldWaitsForExternalStateAndSupportsKeyboardAndAccessibility() = runComposeUiTest {
         var expanded by mutableStateOf(false)

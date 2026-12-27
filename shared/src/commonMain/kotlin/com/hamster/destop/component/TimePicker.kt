@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.HorizontalDivider
@@ -27,7 +28,14 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.field.FieldConfig
+import com.hamster.destop.component.function.field.FieldFrame
+import com.hamster.destop.component.function.interaction.isEnter
+import com.hamster.destop.component.function.interaction.noRippleClickable
+import com.hamster.destop.component.function.interaction.shortcutLabel
+import com.hamster.destop.component.function.parsePickerTime
+import com.hamster.destop.component.function.picker.*
+import com.hamster.destop.component.function.popup.AnchoredPanel
 import com.hamster.destop.component.parameter.*
 import component.shared.generated.resources.*
 import kotlinx.coroutines.Job
@@ -350,6 +358,12 @@ private fun TimeWheel(
     var scroll by remember { mutableFloatStateOf(0f) }
     var snap by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    LaunchedEffect(style.reduceMotion) {
+        if (style.reduceMotion && snap?.isActive == true) {
+            snap?.cancel()
+            offset = 0f
+        }
+    }
     fun settle(delta: Int) {
         snap?.cancel()
         val target = rules.select(time, part, rowIndex(delta))
@@ -357,9 +371,12 @@ private fun TimeWheel(
             onSelect(target)
             offset -= delta
         }
-        if (style.reduceMotion) offset = 0f
-        else snap = scope.launch {
-            animate(offset, 0f, animationSpec = tween(190)) { value, _ -> offset = value }
+        // 大幅滚动保留全部输入，只限制屏幕上需要追赶的距离。
+        offset = if (style.reduceMotion) 0f else offset.coerceIn(-5f, 5f)
+        if (offset == 0f) return
+        val duration = if (abs(offset) <= 1f) 140 else 210
+        snap = scope.launch {
+            animate(offset, 0f, animationSpec = tween(duration)) { value, _ -> offset = value }
         }
     }
     val tap by rememberUpdatedState<(Int) -> Unit> { delta ->
@@ -400,7 +417,7 @@ private fun TimeWheel(
                 if (abs(scroll) >= 1f) {
                     val steps = scroll.toInt()
                     scroll -= steps
-                    settle(steps.coerceIn(-3, 3))
+                    settle(steps)
                 }
             }
             .draggable(draggable, Orientation.Vertical, enabled = count > 1,
@@ -409,8 +426,7 @@ private fun TimeWheel(
                     snap?.cancel()
                 },
                 onDragStopped = { velocity ->
-                    val inertia = if (style.reduceMotion) 0f else (velocity * 0.09f / rowPx).coerceIn(-5f, 5f)
-                    val delta = (offset - inertia).roundToInt()
+                    val delta = wheelLanding(offset, velocity, rowPx)
                     settle(if (cyclic) delta else delta.coerceIn(-index, count - 1 - index))
                 })
             .pointerInput(rowPx) {
@@ -422,26 +438,31 @@ private fun TimeWheel(
             Spacer(Modifier.fillMaxWidth().height(height).padding(3.dp)
                 .background(style.accent.copy(alpha = 0.16f), squircleShapeSmall))
         }
-        val center = offset.roundToInt()
+        val center by remember { derivedStateOf { offset.roundToInt() } }
         for (delta in center - 3..center + 3) {
             val i = rowIndex(delta)
             if (i !in 0 until count) continue
-            val distance = delta - offset
-            val fraction = (abs(distance) / 2.6f).coerceAtMost(1f)
             val enabled = rules.select(time, part, i) != null
-            Text(
+            BasicText(
                 if (delta == 0 && !digits.isNullOrEmpty()) digits else text(i),
                 modifier = Modifier.clearAndSetSemantics { }.graphicsLayer {
+                    val distance = delta - offset
+                    val fraction = (abs(distance) / 2.6f).coerceAtMost(1f)
                     translationY = distance * rowPx
                     alpha = (1f - fraction) * if (enabled) 1f else 0.32f
                     scaleX = 1f - 0.22f * fraction
                     scaleY = scaleX
                     rotationX = -distance * 13f
                 },
-                color = if (delta == 0 && focused) style.accent else style.text,
-                style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-                fontWeight = if (delta == 0) FontWeight.SemiBold else FontWeight.Normal,
-                fontSize = 19.sp, maxLines = 1
+                color = {
+                    if (focused) lerp(style.text, style.accent, (1f - abs(delta - offset)).coerceIn(0f, 1f))
+                    else style.text
+                },
+                style = LocalTextStyle.current.copy(
+                    fontFeatureSettings = "tnum", fontSize = 19.sp,
+                    fontWeight = if (delta == center) FontWeight.SemiBold else FontWeight.Normal
+                ),
+                maxLines = 1
             )
         }
     }

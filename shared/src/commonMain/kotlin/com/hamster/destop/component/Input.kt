@@ -1,6 +1,9 @@
 package com.hamster.destop.component
 
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -37,6 +40,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -53,10 +57,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hamster.destop.component.function.*
+import com.hamster.destop.component.function.field.*
+import com.hamster.destop.component.function.interaction.*
+import com.hamster.destop.component.function.navigation.rememberPopupNavigation
+import com.hamster.destop.component.function.popup.*
 import com.hamster.destop.component.parameter.*
 import component.shared.generated.resources.*
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -188,13 +194,17 @@ private fun TextEditor(
     val tooLong = maxLength?.let { stringResource(Res.string.max_characters, it) }
     val tooManyLines = maxLines?.let { stringResource(Res.string.max_lines, it) }
 
+    val lengths = remember(maxLength) { TextLengthCounter() }
     fun accepts(before: String, after: String): Boolean {
-        warning = when (limitError(before, after, maxLength, maxLines)) {
+        warning = when (lengths.limitError(before, after, maxLength, maxLines)) {
             TextLimit.Length -> tooLong
             TextLimit.Lines -> tooManyLines
             null -> null
         }
-        return warning == null && (after.isEmpty() || pattern == null || pattern.matches(after))
+        if (warning != null) return false
+        if (after.isEmpty() || pattern == null || pattern.matches(after)) return true
+        lengths.clear()
+        return false
     }
 
     // 只向外提交确认后的文本，输入法的组合串、选区和光标交给 TextFieldState 保存。
@@ -202,6 +212,7 @@ private fun TextEditor(
         if (value != completedValue) completedValue = null
         // 父级替换或拒绝输入时以外部值为准。正常回写不重置光标和撤销历史。
         if (lastNotified != value || !field.editable) {
+            lengths.clear()
             if (editor.text.toString() != value) editor.setTextAndPlaceCursorAtEnd(value)
             lastNotified = value
         }
@@ -230,7 +241,7 @@ private fun TextEditor(
             }
     }
     val count = remember(value, showCounter, maxLength) {
-        if (!showCounter) null else characterCount(value.replace("\r\n", "\n")).toString() +
+        if (!showCounter) null else lengths.count(value.replace("\r\n", "\n")).toString() +
             (maxLength?.let { " / $it" } ?: "")
     }
     FieldFrame(
@@ -370,23 +381,34 @@ internal fun FieldClearButton(
     val label = stringResource(Res.string.clear_text)
     var clearCount by remember { mutableIntStateOf(0) }
     var clearing by remember { mutableStateOf(false) }
-    val duration = componentStyle.duration(LottieIcons.Eraser.durationMillis)
-    LaunchedEffect(clearCount, duration) {
-        if (clearCount > 0 && duration > 0) kotlinx.coroutines.delay(duration.toLong())
-        clearing = false
-    }
-    if (!reserveSpace && !hasValue && !clearing) return
+    LaunchedEffect(hasValue) { if (hasValue) clearing = false }
+    val visible = hasValue || clearing
+    val reveal = animateFloatAsState(if (visible) 1f else 0f,
+        tween(if (visible) componentStyle.duration(ComponentMotion.toggle) else 0), label = "ClearButton")
+    if (!reserveSpace && !visible) return
     IconButton(
         enabled = field.editable && hasValue,
         modifier = modifier.padding(end = 4.dp).focusProperties { canFocus = false }
             .semantics { contentDescription = label },
         size = minOf(32.dp, field.size.height),
         onClick = {
-            clearing = duration > 0
+            clearing = true
             clearCount++
             onClear()
         }
-    ) { if (hasValue || clearing) LottieIcon(LottieIcons.Eraser, playCount = if (clearing) clearCount else 0) }
+    ) {
+        if (visible) {
+            LottieIcon(LottieIcons.Eraser, playCount = if (clearing) clearCount else 0,
+                modifier = Modifier.size(20.dp).graphicsLayer {
+                    alpha = reveal.value
+                    scaleX = 0.8f + 0.2f * reveal.value
+                    scaleY = scaleX
+                }
+            ) { completed ->
+                if (completed == clearCount) clearing = false
+            }
+        }
+    }
 }
 
 /**
@@ -476,7 +498,8 @@ fun ShortcutInput(
                         color = colors.hintColor, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                 } else {
-                    Shortcut(displayed, Modifier.padding(vertical = 4.dp), textColor = colors.textColor)
+                    ShortcutLabels(displayed, Modifier.padding(vertical = 4.dp), componentStyle.track, colors.textColor,
+                        animateKeys = field.editable)
                 }
             }
             if (defaultValue != null) {
@@ -546,7 +569,24 @@ fun InputOTP(
     var focused by remember { mutableStateOf(false) }
     val filled = stringResource(Res.string.otp_filled, characterCount(initial), length)
     val errorMessage = errorText?.takeIf { it.isNotBlank() } ?: stringResource(Res.string.otp_error)
+    val shake = remember { Animatable(0f) }
+    val reduced = componentStyle.reduceMotion
+    var wasInvalid by remember { mutableStateOf(invalid) }
+    LaunchedEffect(invalid, reduced, enabled) {
+        val entered = invalid && !wasInvalid
+        wasInvalid = invalid
+        shake.snapTo(0f)
+        if (entered && !reduced && enabled) shake.animateTo(0f, keyframes {
+            durationMillis = ComponentMotion.shake
+            -4f at 40
+            4f at 95
+            -3f at 150
+            2f at 205
+            -1f at 255
+        })
+    }
     val fieldModifier = modifier.controlOpacity(enabled)
+        .graphicsLayer { translationX = shake.value.dp.toPx() }
         .focusRequester(requester)
         .onFocusChanged { focused = it.isFocused }
         .semantics {
@@ -577,11 +617,10 @@ fun InputOTP(
                     val active = enabled && focused && cursor == index
                     val bringIntoView = remember { BringIntoViewRequester() }
                     LaunchedEffect(active) { if (active) bringIntoView.bringIntoView() }
-                    val border = when {
-                        invalid -> colors.errorBorderColor
-                        active -> colors.focusedBorderColor
-                        else -> Color.Transparent
-                    }
+                    val focusAlpha by animateFloatAsState(if (active) 1f else 0f,
+                        tween(componentStyle.duration(ComponentMotion.toggle)), label = "OtpFocus")
+                    val border = if (invalid) colors.errorBorderColor else
+                        colors.focusedBorderColor.copy(alpha = colors.focusedBorderColor.alpha * focusAlpha)
                     Box(
                         Modifier.size(cellSize).bringIntoViewRequester(bringIntoView)
                             .clip(squircleShapeSmall).background(colors.backgroundColor)
@@ -602,7 +641,8 @@ fun InputOTP(
                         }
                         characters.getOrNull(index)?.let { character ->
                             Text(
-                                if (isPassword) "*" else character,
+                            if (isPassword) "*" else character,
+                            modifier = Modifier.popIn(character, animate = focused),
                                 color = colors.textColor, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1
                             )
@@ -717,6 +757,7 @@ fun <T : Any> SearchInput(
     val results = rememberSearchResults(items, resultGroup)
     val navigation = rememberPopupNavigation(results.items, resultKey, resultEnabled, keyword)
     val expanded = field.editable && matches && openedFor == keyword && keyword.isNotEmpty()
+    var searchCount by remember { mutableIntStateOf(0) }
     val canSearch = field.editable && keyword.isNotEmpty() && !(state is SearchState.Loading && matches)
     val index = navigation.index
 
@@ -729,6 +770,7 @@ fun <T : Any> SearchInput(
         requester.requestFocus()
         navigation.clear()
         openedFor = keyword
+        if (searchButtonContent == null) searchCount++
         onSearch(keyword)
     }
     fun choose(item: T) {
@@ -778,12 +820,9 @@ fun <T : Any> SearchInput(
             ) {
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     if (searchButtonContent != null) searchButtonContent()
-                    else Image(
-                        painter = painterResource(Res.drawable.search_line),
-                        colorFilter = componentStyle.iconFilter,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    else LottieIcon(LottieIcons.Search, playCount = searchCount) { completed ->
+                        if (completed == searchCount) searchCount = 0
+                    }
                 }
             }
             FieldDivider(field)
@@ -798,12 +837,13 @@ fun <T : Any> SearchInput(
                     else -> null
                 }
                 val count = message ?: stringResource(Res.string.search_count, results.items.size)
+                val fade = if (componentStyle.reduceMotion) null else tween<Float>(ComponentMotion.appear)
                 PopupList(index, Modifier.semantics {
                     liveRegion = LiveRegionMode.Polite
                     stateDescription = count
                 }) {
-                    if (message != null) item {
-                        Text(message, modifier = Modifier.padding(10.dp),
+                    if (message != null) item(key = SearchStatus(message)) {
+                        Text(message, modifier = Modifier.animateItem(fade, null, fade).padding(10.dp),
                             color = if (state is SearchState.Error) colors.errorTextColor else colors.textColor)
                     }
                     itemsIndexed(results.items, key = { _, item -> resultKey(item) }) { i, item ->
@@ -815,7 +855,8 @@ fun <T : Any> SearchInput(
                         val available = resultEnabled(item)
                         val highlighted = interactions.isHighlighted(available, i == index)
                         Box(
-                            Modifier.popupItem(available, highlighted, ComponentOpacity.DisabledSearchResult)
+                            Modifier.animateItem(fade, null, fade)
+                                .popupItem(available, highlighted, ComponentOpacity.DisabledSearchResult)
                                 .focusProperties { canFocus = false }
                                 .noRippleClickable(available, interactions) { choose(item) }
                                 .semantics {
@@ -832,6 +873,8 @@ fun <T : Any> SearchInput(
         }
     )
 }
+
+private data class SearchStatus(val message: String)
 
 @Composable
 private fun SearchGroupTitle(title: String) {
